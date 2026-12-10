@@ -795,7 +795,7 @@ Penurunan alfa oksipital (%) = (α_tutup − α_buka) / α_tutup × 100%  (&gt; 
       `);
       html += stepShell("3.6", s36 ? `
         <div class="hit-box">${esc(s36.hit)}</div>
-        <img src="${getTopoSrc(S.alurRoi, "alur")}" alt="Topomap Alfa & TBR" style="width:100%;border-radius:10px;border:1px solid var(--line)" />
+        <img src="${S.staticMode && sd?.demo ? "./data/topo_demo_alur.png" : getTopoSrc(S.alurRoi, "alur")}" alt="Topomap Alfa & TBR" style="width:100%;border-radius:10px;border:1px solid var(--line)" />
         <div class="arti-box"><div class="arti-box-title">🔎 Arti Gambar</div>Baris atas: alfa relatif (%) di keempat kondisi. Baris bawah: TBR per kanal dengan skala warna sama per baris.</div>
       ` : `<div class="card soft-warn">Muat data anak untuk melihat peta topografi per kanal.</div>`);
     }

@@ -9,22 +9,71 @@
   const URUTAN = ["raw", "2.1", "2.2", "2.3", "2.4", "2.5", "2.6", "2.7", "3.1", "3.3", "4.0"];
   const LABEL = {
     raw: "Sinyal mentah", "2.1": "Potong per kondisi", "2.2": "Deteksi otot", "2.3": "Filter 1–40 Hz", "2.4": "Cek kanal",
-    "2.5": "Referensi rata-rata", "2.6": "ICA buang kedipan", "2.7": "Jendela 2 detik", "3.1": "Spektrum (PSD)", "3.3": "Hasil: daya pita & TBR", "4.0": "Hasil akhir anak ini",
+    "2.5": "Referensi rata-rata", "2.6": "ICA buang kedipan", "2.7": "Jendela 2 detik", "3.1": "Jendela Hann & spektrum", "3.2": "Rata-rata spektrum (Welch)", "3.3": "Daya pita", "3.4": "Rasio theta/beta", "3.5": "Gelombang alfa & efek Berger", "3.6": "Peta topografi", "4.0": "Hasil akhir anak ini",
   };
   const KET = {
     raw: "Rekaman apa adanya: garis dasar masih bergeser jauh dari 0 µV, bercampur drift, listrik, kedipan, dan otot.",
     "2.1": "Garis tegak = instruksi. Arsir merah = 1 detik transisi yang dibuang. Blok berwarna = bagian yang dipakai.",
-    "2.2": "Bentuk sinyal belum diubah. Bagian berotot hanya ditandai; deteksinya memakai data 500 Hz (lihat grafik di kartu bawah).",
+    "2.2": "Atas: noise otot (arsir oranye) berupa getaran sangat rapat, tajam, dan tiba-tiba, beda dari gelombang otak di sekitarnya. Bawah: bagian itu terdeteksi lalu dikeluarkan (kosong), sisanya dipakai.",
     "2.3": "Setelah band-pass 1–40 Hz: pergeseran garis dasar dan noise frekuensi tinggi hilang.",
     "2.4": "Kanal rusak diganti dari tetangganya. Di rata-rata frontal ini bentuk sinyal hampir tidak berubah.",
     "2.5": "Referensi rata-rata semua kanal dan resample ke 250 Hz.",
     "2.6": "Komponen kedipan/gerak mata dibuang dengan ICA.",
-    "2.7": "Sinyal dibagi jendela 2 detik. Hijau = dipakai, merah = ptp melewati ambang T. (Jendela otot dibuang terpisah.)",
-    "3.1": "Sinyal bersih (atas) diubah ke domain frekuensi (bawah).",
-    "3.3": "Daya tiap pita dan rasio theta/beta untuk daerah yang dipilih.",
+    "2.7": "Sinyal dibagi jendela 2 detik. Hijau = dipakai, merah = terkena otot atau ptp melewati ambang T.",
+    "3.1": "Potongan 2 detik (arsir ungu di atas) dikali jendela Hann sehingga ujungnya mengecil ke nol, lalu diubah ke spektrum frekuensi.",
+    "3.2": "Garis tipis = spektrum tiap jendela 2 detik dari sinyal di atas (masih naik-turun). Garis tebal = rata-ratanya, lebih stabil.",
+    "3.3": "Sinyal bersih dipisah menjadi gelombang delta, theta, alfa, dan beta. Makin besar ayunannya, makin besar dayanya.",
+    "3.4": "Dari sinyal bersih diambil gelombang theta dan beta (skala sama), lalu dayanya dibandingkan: TBR = theta / beta.",
+    "3.5": "Gelombang alfa saat mata tertutup lebih besar daripada saat mata terbuka (efek Berger). Dua grafik ini selalu membandingkan tutup vs buka, apa pun kondisi yang dipilih.",
+    "3.6": "Daya tiap kanal digambar sesuai posisinya di kepala. Peta ini merangkum seluruh rekaman, jadi tidak berubah saat sinyal berjalan.",
     "4.0": "Ringkasan fitur anak ini di keempat kondisi. Uji statistik butuh banyak anak: lihat menu Hasil Kelompok.",
   };
-  const toStep = (code) => (code.startsWith("1.") ? "raw" : code === "3.2" ? "3.1" : ["3.4", "3.5", "3.6"].includes(code) ? "3.3" : code);
+  const toStep = (code) => (code.startsWith("1.") ? "raw" : code);
+
+  // Semburan otot buatan untuk latihan (detik ke- dalam contoh sinyal).
+  const OTOT = [[1.2, 1.9], [5.2, 5.9]];
+  const isOtot = (i, fs) => OTOT.some(([a, b]) => i / fs >= a && i / fs < b);
+  const acak = (n) => { const v = Math.sin(n * 12.9898) * 43758.5453; return (v - Math.floor(v)) * 2 - 1; };
+  function tambahOtot(ys, fs) {
+    const out = ys.slice(), amp = Math.max(28, spread(ys) * 0.75);
+    OTOT.forEach(([a, b]) => {
+      const i0 = Math.round(a * fs), i1 = Math.min(out.length, Math.round(b * fs));
+      for (let i = i0; i < i1; i++) {
+        const env = Math.pow(Math.sin((Math.PI * (i - i0 + 0.5)) / (i1 - i0)), 0.4);
+        out[i] += amp * env * ((i % 2 ? 1 : -1) * (0.35 + 0.55 * Math.abs(acak(i))) + 0.45 * acak(i + 7));
+      }
+    });
+    return out;
+  }
+
+  // Ambil satu pita frekuensi dari sinyal (DFT, hanya bin di dalam pita).
+  function bandpass(x, fs, lo, hi) {
+    const N = x.length, out = new Array(N).fill(0);
+    for (let k = Math.ceil((lo * N) / fs); k < (hi * N) / fs; k++) {
+      const w = (2 * Math.PI * k) / N;
+      let re = 0, im = 0;
+      for (let n = 0; n < N; n++) { re += x[n] * Math.cos(w * n); im -= x[n] * Math.sin(w * n); }
+      for (let n = 0; n < N; n++) out[n] += (2 / N) * (re * Math.cos(w * n) - im * Math.sin(w * n));
+    }
+    return out;
+  }
+
+  // Periodogram satu jendela 2 detik (Hann), 1–40 Hz tiap 0,5 Hz.
+  function periodogram(x, fs) {
+    const L = x.length, mean = x.reduce((a, b) => a + b, 0) / L;
+    const hann = x.map((_, n) => 0.5 - 0.5 * Math.cos((2 * Math.PI * n) / L));
+    const u = hann.reduce((a, b) => a + b * b, 0);
+    const out = [];
+    for (let f = 1; f <= 40; f += 0.5) {
+      let re = 0, im = 0;
+      for (let n = 0; n < L; n++) {
+        const v = (x[n] - mean) * hann[n], w = (2 * Math.PI * f * n) / fs;
+        re += v * Math.cos(w); im -= v * Math.sin(w);
+      }
+      out.push({ f, p: (2 * (re * re + im * im)) / (fs * u) });
+    }
+    return out;
+  }
 
   const median = (a) => { const s = [...a].sort((x, y) => x - y); return s[Math.floor(s.length / 2)] || 0; };
   const spread = (a) => { const med = median(a); const d = a.map((v) => Math.abs(v - med)).sort((x, y) => x - y); return Math.max(4, (d[Math.floor(d.length * 0.99)] || 4) * 1.15); };
@@ -79,6 +128,7 @@
         <canvas class="anim-canvas ps-raw"></canvas>
         <div class="ps-label proc"></div>
         <canvas class="anim-canvas ps-proc"></canvas>
+        <img class="ps-topo hidden" alt="Peta topografi alfa dan TBR di empat kondisi" style="width:100%;border-radius:10px;border:1px solid var(--line)">
         <div class="ps-overview hidden"><input type="range" class="slider ps-scrub" min="0" max="100" step="0.5" value="0" aria-label="Geser waktu"></div>
         <div class="ps-cap"></div>
       </div>`;
@@ -87,10 +137,16 @@
     const cvRaw = q(".ps-raw"), cvProc = q(".ps-proc"), head = q(".ps-label.proc"), cap = q(".ps-cap"), scrub = q(".ps-scrub");
 
     // ---------- data ----------
+    const adaOtot = () => !D.uploaded && !!sampleFor(D, st.key);
+    const cache = {};
+    const memo = (k, fn) => cache[k] || (cache[k] = fn());
     function seriesFor(step) {
       const s = sampleFor(D, st.key);
       if (!s) return D.signals[st.key].y.slice(0, 2000);
-      if (["raw", "2.1", "2.2"].includes(step)) return s.raw_with_dc || s.raw;
+      if (["raw", "2.1", "2.2"].includes(step)) {
+        const r = s.raw_with_dc || s.raw;
+        return adaOtot() ? memo(`otot|${st.key}`, () => tambahOtot(r, s.fs)) : r;
+      }
       if (["2.3", "2.4"].includes(step)) return s.filt;
       if (step === "2.5") return s.pre_ica;
       return s.clean;
@@ -123,21 +179,40 @@
       });
     }
 
-    function wave(cv, ys, fs, color, from) {
+    // mark: "noise" = tandai semburan otot, "cut" = keluarkan bagian otot
+    function wave(cv, ys, fs, color, from, mark) {
       const { ctx, w, h } = canvasCtx(cv, 250);
       const padL = 58, gw = w - padL - 8;
       const center = median(ys), vmax = spread(ys) / st.zoom;
       axis(ctx, w, h, center, vmax, padL);
       const N = Math.floor(st.win * fs);
       const i0 = Math.floor(from * fs);
+      const X = (i) => padL + (i / (N - 1)) * gw;
+      const Y = (v) => h / 2 - ((v - center) / vmax) * (h / 2 - 24);
+      const otot = (i) => !!mark && isOtot((i0 + i) % ys.length, fs);
       ctx.save(); ctx.beginPath(); ctx.rect(padL, 8, gw, h - 28); ctx.clip();
-      ctx.strokeStyle = color; ctx.lineWidth = 1.8; ctx.lineJoin = "round"; ctx.beginPath();
-      for (let i = 0; i < N; i++) {
-        const idx = (i0 + i) % ys.length;
-        const y = h / 2 - ((ys[idx] - center) / vmax) * (h / 2 - 24);
-        i ? ctx.lineTo(padL + (i / (N - 1)) * gw, y) : ctx.moveTo(padL, y);
+      if (mark) {
+        for (let i = 0; i < N; i++) {
+          if (!otot(i)) continue;
+          let j = i; while (j + 1 < N && otot(j + 1)) j++;
+          const x0 = X(i), bw = X(j) - x0;
+          ctx.fillStyle = mark === "cut" ? "rgba(107,114,128,.14)" : "rgba(232,145,45,.18)";
+          ctx.fillRect(x0, 8, bw, h - 28);
+          ctx.fillStyle = mark === "cut" ? "#4B5563" : "#B45309"; ctx.font = "700 11px Inter, sans-serif";
+          if (bw > 62) ctx.fillText(mark === "cut" ? "otot dibuang" : "noise otot", x0 + 5, h - 28);
+          i = j;
+        }
       }
-      ctx.stroke(); ctx.restore();
+      ctx.lineWidth = 1.8; ctx.lineJoin = "round";
+      for (let i = 1; i < N; i++) {
+        const o = otot(i) || otot(i - 1);
+        if (o && mark === "cut") continue;
+        ctx.strokeStyle = o ? "#D97706" : color; ctx.beginPath();
+        ctx.moveTo(X(i - 1), Y(ys[(i0 + i - 1) % ys.length]));
+        ctx.lineTo(X(i), Y(ys[(i0 + i) % ys.length]));
+        ctx.stroke();
+      }
+      ctx.restore();
       ctx.fillStyle = "#5B6472"; ctx.font = "600 11px Inter, sans-serif";
       ctx.fillText(`detik ${fmt(from)} – ${fmt(from + st.win)}`, padL, h - 6);
       return { ctx, w, h, padL, gw, center, vmax, N, i0 };
@@ -153,7 +228,9 @@
         let lo = Infinity, hi = -Infinity;
         for (let k = 0; k < L; k++) { const v = ys[(Math.floor(s) + k) % ys.length]; lo = Math.min(lo, v); hi = Math.max(hi, v); }
         const x0 = padL + ((s - i0) / N) * gw, bw = (L / N) * gw;
-        const bad = hi - lo > T, even = Math.floor(s / hop) % 2;
+        let otot = false;
+        if (adaOtot()) for (let k = 0; k < L; k++) if (isOtot((Math.floor(s) + k) % ys.length, fs)) { otot = true; break; }
+        const bad = otot || hi - lo > T, even = Math.floor(s / hop) % 2;
         const y = even ? 12 : 28;
         ctx.save(); ctx.beginPath(); ctx.rect(padL, 8, gw, h - 28); ctx.clip();
         ctx.fillStyle = bad ? "rgba(198,40,40,.13)" : "rgba(30,142,90,.06)";
@@ -161,7 +238,7 @@
         ctx.strokeStyle = bad ? "#C62828" : "#1E8E5A"; ctx.lineWidth = 1.5;
         ctx.strokeRect(x0 + 2, y, bw - 4, 13);
         ctx.fillStyle = ctx.strokeStyle; ctx.font = "700 10px Inter, sans-serif";
-        ctx.fillText(`ptp ${fmt(hi - lo, 0)} ${bad ? "✗" : "✓"}`, x0 + 8, y + 10);
+        ctx.fillText(otot ? "otot ✗" : `ptp ${fmt(hi - lo, 0)} ${bad ? "✗" : "✓"}`, x0 + 8, y + 10);
         ctx.restore();
       }
       ctx.fillStyle = "#1B2559"; ctx.font = "700 11px Inter, sans-serif";
@@ -235,38 +312,114 @@
       for (let t = Math.ceil(t0 / 5) * 5; t < t0 + span - 1; t += 5) ctx.fillText(`${t} s`, X(t), h - 7);
     }
 
-    function psdView(cv) {
-      const { ctx, w, h } = canvasCtx(cv, 270);
-      const p = D.spectra[st.key].p, f = D.f, padL = 58, gw = w - padL - 12, gh = h - 58;
-      const max = Math.max(...p) * 1.1;
-      const X = (v) => padL + ((v - 1) / 39) * gw, Y = (v) => 30 + gh - (v / max) * gh;
-      [[1, 4, "Delta", "#9AA5B1"], [4, 8, "Theta", "#F2C14E"], [8, 13, "Alfa", "#7FC8A9"], [13, 30, "Beta", "#F28B82"]].forEach(([a, b, nm, c]) => {
-        ctx.fillStyle = c + "3A"; ctx.fillRect(X(a), 30, X(b) - X(a), gh);
-        ctx.fillStyle = "#374151"; ctx.font = "700 11px Inter, sans-serif"; ctx.fillText(nm, X(a) + 4, 22);
-      });
-      const upto = Math.floor(st.morph * p.length);
-      ctx.strokeStyle = WARNA[st.key]; ctx.lineWidth = 2.4; ctx.beginPath();
-      for (let i = 0; i < upto; i++) i ? ctx.lineTo(X(f[i]), Y(p[i])) : ctx.moveTo(X(f[i]), Y(p[i]));
+    // ---------- Tahap 3: setelah diolah ----------
+    // Satu lajur grafik sinyal, waktunya sejajar dengan grafik di atas.
+    function lane(ctx, w, top, hh, ys, fs, from, vmax, color, title) {
+      const padL = 58, gw = w - padL - 8, mid = top + 20 + (hh - 24) / 2, N = Math.floor(st.win * fs), i0 = Math.floor(from * fs);
+      ctx.fillStyle = color; ctx.font = "700 12px Inter, sans-serif"; ctx.fillText(title, padL, top + 13);
+      ctx.strokeStyle = "#E8EAF1"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(padL, mid); ctx.lineTo(w - 8, mid); ctx.stroke();
+      ctx.fillStyle = "#5B6472"; ctx.font = "600 10px Inter, sans-serif";
+      ctx.fillText(`+${fmt(vmax, 0)} µV`, 4, top + 28); ctx.fillText("0", 4, mid + 3); ctx.fillText(`−${fmt(vmax, 0)} µV`, 4, top + hh - 4);
+      ctx.save(); ctx.beginPath(); ctx.rect(padL, top + 18, gw, hh - 18); ctx.clip();
+      ctx.strokeStyle = color; ctx.lineWidth = 1.6; ctx.beginPath();
+      for (let i = 0; i < N; i++) {
+        const x = padL + (i / (N - 1)) * gw, y = mid - (ys[(i0 + i) % ys.length] / vmax) * ((hh - 24) / 2);
+        i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+      }
+      ctx.stroke(); ctx.restore();
+    }
+    const pita = (ys, fs, lo, hi, tag) => memo(`${tag}|${lo}`, () => bandpass(ys, fs, lo, hi));
+    const peakOf = (arrs) => Math.max(2, ...arrs.map((a) => a.reduce((m, v) => Math.max(m, Math.abs(v)), 0))) / st.zoom;
+
+    // Sumbu spektrum 1–40 Hz
+    function specAxis(ctx, w, top, gh, max) {
+      const padL = 58, gw = w - padL - 12;
+      const X = (f) => padL + ((f - 1) / 39) * gw, Y = (v) => top + gh - (v / max) * gh;
+      [[1, 4, "#9AA5B1"], [4, 8, "#F2C14E"], [8, 13, "#7FC8A9"], [13, 30, "#F28B82"]].forEach(([a, b, c]) => { ctx.fillStyle = c + "30"; ctx.fillRect(X(a), top, X(b) - X(a), gh); });
+      ctx.fillStyle = "#5B6472"; ctx.font = "600 10px Inter, sans-serif";
+      ctx.fillText(`${fmt(max, 0)}`, 4, top + 8); ctx.fillText("µV²/Hz", 4, top + 21); ctx.fillText("0", 4, top + gh);
+      [1, 4, 8, 13, 20, 30, 40].forEach((v) => ctx.fillText(`${v}`, X(v) - 5, top + gh + 13));
+      ctx.fillText("Hz", w - 20, top + gh + 25);
+      return { X, Y };
+    }
+    function curve(ctx, A, pts, color, lw) {
+      ctx.strokeStyle = color; ctx.lineWidth = lw; ctx.beginPath();
+      pts.forEach((q, i) => (i ? ctx.lineTo(A.X(q.f), A.Y(q.p)) : ctx.moveTo(A.X(q.f), A.Y(q.p))));
       ctx.stroke();
-      ctx.fillStyle = "#5B6472"; ctx.font = "600 11px Inter, sans-serif";
-      ctx.fillText(`${fmt(max)} µV²/Hz`, 2, 34); ctx.fillText("0", 40, 30 + gh);
-      [1, 4, 8, 13, 20, 30, 40].forEach((v) => ctx.fillText(`${v}`, X(v) - 5, h - 14));
-      ctx.fillText("Hz", w - 20, h - 2);
     }
 
-    function bandView(cv) {
-      const { ctx, w } = canvasCtx(cv, 270);
-      const sp = D.spectra[st.key];
-      const list = [["delta", "Delta", "#9AA5B1"], ["theta", "Theta", "#E0A82E"], ["alpha", "Alfa", "#3FA37C"], ["beta", "Beta", "#E0625A"]];
-      list.forEach(([k, nm, c], i) => {
-        const y = 18 + i * 52, v = sp.bands[k], bw = (w - 220) * (v.rel / 100) * st.morph;
-        ctx.fillStyle = "#1B2559"; ctx.font = "700 13px Inter, sans-serif"; ctx.fillText(nm, 12, y + 20);
-        ctx.fillStyle = "#EEF0F5"; ctx.fillRect(80, y, w - 220, 30);
-        ctx.fillStyle = c; ctx.fillRect(80, y, bw, 30);
-        ctx.fillStyle = "#1B2559"; ctx.fillText(`${fmt(v.rel)}% · ${fmt(v.abs)} µV²`, w - 132, y + 20);
+    function hannView(cv, top, ys, fs, from) {
+      // tandai potongan 2 detik pada grafik atas
+      const { ctx: c0, padL, gw, h: h0 } = top;
+      c0.fillStyle = "rgba(124,92,214,.13)"; c0.fillRect(padL, 8, gw * Math.min(1, 2 / st.win), h0 - 28);
+
+      const { ctx, w } = canvasCtx(cv, 360);
+      const L = Math.round(2 * fs), i0 = Math.floor(from * fs);
+      const seg = Array.from({ length: L }, (_, n) => ys[(i0 + n) % ys.length]);
+      const mean = seg.reduce((a, b) => a + b, 0) / L;
+      const hann = seg.map((v, n) => (v - mean) * (0.5 - 0.5 * Math.cos((2 * Math.PI * n) / L)));
+      const vmax = peakOf([seg]), x0 = 58, g = w - x0 - 8, mid = 95;
+      ctx.fillStyle = "#7C5CD6"; ctx.font = "700 12px Inter, sans-serif"; ctx.fillText("Potongan 2 s × jendela Hann (abu = sebelum dikali)", x0, 14);
+      ctx.fillStyle = "#5B6472"; ctx.font = "600 10px Inter, sans-serif";
+      ctx.fillText(`+${fmt(vmax, 0)} µV`, 4, 34); ctx.fillText("0", 4, mid + 3); ctx.fillText(`−${fmt(vmax, 0)} µV`, 4, 164);
+      [[seg.map((v) => v - mean), "#B8BEC9", 1.2], [hann, "#7C5CD6", 1.9]].forEach(([arr, col, lw]) => {
+        ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.beginPath();
+        arr.forEach((v, i) => { const x = x0 + (i / (L - 1)) * g, y = mid - (v / vmax) * 68; i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+        ctx.stroke();
       });
-      ctx.font = "800 15px Inter, sans-serif";
-      ctx.fillText(`TBR = ${fmt(sp.bands.theta.abs, 2)} / ${fmt(sp.bands.beta.abs, 2)} = ${fmt(sp.TBR, 2)}`, 12, 250);
+      const sp = periodogram(seg, fs), max = Math.max(...sp.map((q) => q.p)) * 1.1 || 1;
+      ctx.fillStyle = "#1B2559"; ctx.font = "700 12px Inter, sans-serif"; ctx.fillText("Spektrum potongan ini", x0, 190);
+      const A = specAxis(ctx, w, 200, 132, max);
+      curve(ctx, A, sp, "#7C5CD6", 2.2);
+    }
+
+    function welchView(cv, ys, fs) {
+      const { ctx, w } = canvasCtx(cv, 300);
+      const L = Math.round(2 * fs), hop = Math.round(fs);
+      const wins = memo(`welch|${st.key}`, () => {
+        const out = [];
+        for (let s = 0; s + L <= ys.length; s += hop) out.push(periodogram(ys.slice(s, s + L), fs));
+        return out;
+      });
+      const avg = wins[0].map((q, i) => ({ f: q.f, p: wins.reduce((a, win) => a + win[i].p, 0) / wins.length }));
+      const max = Math.max(...wins.flat().map((q) => q.p)) * 1.05 || 1;
+      ctx.fillStyle = "#1B2559"; ctx.font = "700 12px Inter, sans-serif";
+      ctx.fillText(`Spektrum ${wins.length} jendela (tipis) → rata-rata (tebal)`, 58, 14);
+      const A = specAxis(ctx, w, 24, 244, max);
+      wins.forEach((win) => curve(ctx, A, win, "#B8BEC9", 1));
+      curve(ctx, A, avg.slice(0, Math.max(2, Math.floor(st.morph * avg.length))), WARNA[st.key], 2.8);
+    }
+
+    const PITA = [["delta", "Delta 1–4 Hz", 1, 4, "#6B7686"], ["theta", "Theta 4–8 Hz", 4, 8, "#B7791F"], ["alpha", "Alfa 8–13 Hz", 8, 13, "#2E8B66"], ["beta", "Beta 13–30 Hz", 13, 30, "#C9473F"]];
+
+    function bandWaveView(cv, ys, fs, from) {
+      const { ctx, w } = canvasCtx(cv, 400);
+      const waves = PITA.map(([, , lo, hi]) => pita(ys, fs, lo, hi, `w|${st.key}`));
+      const vmax = peakOf(waves), sp = D.spectra[st.key];
+      PITA.forEach(([k, nm, , , c], i) => lane(ctx, w, i * 98, 94, waves[i], fs, from, vmax, c, `${nm} · daya relatif ${fmt(sp.bands[k].rel)}%`));
+    }
+
+    function tbrView(cv, ys, fs, from) {
+      const { ctx, w } = canvasCtx(cv, 380);
+      const th = pita(ys, fs, 4, 8, `w|${st.key}`), be = pita(ys, fs, 13, 30, `w|${st.key}`);
+      const vmax = peakOf([th, be]), sp = D.spectra[st.key];
+      lane(ctx, w, 0, 104, th, fs, from, vmax, PITA[1][4], `Theta · ${fmt(sp.bands.theta.abs, 2)} µV²`);
+      lane(ctx, w, 108, 104, be, fs, from, vmax, PITA[3][4], `Beta · ${fmt(sp.bands.beta.abs, 2)} µV²`);
+      const keys = ["EC", "EO", "VID", "TASK"], max = Math.max(...keys.map((k) => D.spectra[k].TBR)) || 1;
+      ctx.fillStyle = "#1B2559"; ctx.font = "700 12px Inter, sans-serif"; ctx.fillText("TBR (theta / beta) per kondisi", 12, 234);
+      keys.forEach((k, i) => {
+        const y = 244 + i * 33, v = D.spectra[k].TBR, bw = (w - 180) * (v / max) * st.morph;
+        ctx.fillStyle = "#1B2559"; ctx.font = `${k === st.key ? 800 : 600} 11.5px Inter, sans-serif`; ctx.fillText(NAMA[k], 12, y + 16);
+        ctx.fillStyle = WARNA[k]; ctx.fillRect(108, y, bw, 23);
+        ctx.fillStyle = "#1B2559"; ctx.fillText(fmt(v, 2), 114 + bw, y + 16);
+      });
+    }
+
+    function bergerView(cv, from) {
+      const { ctx, w } = canvasCtx(cv, 270);
+      const waves = ["EC", "EO"].map((k) => pita(D.signals[k].y.slice(0, Math.round(8 * D.signals[k].fs)), D.signals[k].fs, 8, 13, `a|${k}`));
+      const vmax = peakOf(waves);
+      ["EC", "EO"].forEach((k, i) => lane(ctx, w, i * 135, 128, waves[i], D.signals[k].fs, from % (waves[i].length / D.signals[k].fs), vmax, WARNA[k], `Alfa · ${NAMA[k]} · ${fmt(D.spectra[k].bands.alpha.abs, 2)} µV²`));
     }
 
     function table() {
@@ -280,21 +433,27 @@
       const cut = s === "2.1";
       const hasSample = !!sampleFor(D, st.key);
       container.querySelectorAll("[data-k]").forEach((b) => b.classList.toggle("active", b.dataset.k === st.key));
-      head.textContent = s === "raw" ? "Titik awal (belum diolah)" : `Hasil olahan · ${s.match(/^[23]\./) ? s + " " : ""}${LABEL[s] || ""}`;
+      head.textContent = s === "raw" ? "Titik awal (belum diolah)" : `${s.startsWith("3.") ? "Setelah diolah" : "Hasil olahan"} · ${s.match(/^[23]\./) ? s + " " : ""}${LABEL[s] || ""}`;
       let note = KET[s] || "";
       if (!hasSample && s !== "4.0" && !s.startsWith("3.")) note = "Rekaman mentah untuk kondisi ini tidak tersimpan di data web; yang tampil hanya hasil akhirnya (bersih). " + (cut ? note : "");
       if (cut && !D.demo) note += " Data ini hanya menyimpan potongan bersih, jadi sinyal di jeda transisi dikosongkan.";
       if (cut && D.demo) note += " Sinyal di jeda transisi adalah ilustrasi.";
       if (!D.demo && st.key === "EC" && hasSample && !cut && !s.startsWith("3.") && s !== "4.0") note += ` Contoh 8 detik ini dari blok ${String(sampleFor(D, st.key).kondisi).toLowerCase()}.`;
       if (D.uploaded && ["2.2", "2.4", "2.6"].includes(s)) note = "Pengolahan di browser tidak melakukan langkah ini (deteksi otot, interpolasi kanal, ICA), jadi bentuk sinyal tidak berubah.";
+      if (adaOtot() && ["raw", "2.2"].includes(s)) note += " Noise otot di contoh ini sengaja ditambahkan (buatan) untuk latihan membedakan.";
+      if (adaOtot() && ["2.3", "2.4", "2.5", "2.6"].includes(s)) note += " Bagian otot yang ditandai di 2.2 tetap dikeluarkan.";
       cap.textContent = note;
       q(".ps-overview").classList.toggle("hidden", !cut);
-      q(".ps-winl").classList.toggle("hidden", cut || s === "3.3" || s === "4.0");
+      q(".ps-winl").classList.toggle("hidden", cut || s === "4.0");
       q(".ps-table")?.remove();
-      cvProc.classList.toggle("hidden", s === "4.0");
+      cvProc.classList.toggle("hidden", s === "4.0" || (s === "3.6" && D.demo));
+      const topo = q(".ps-topo");
+      topo.classList.toggle("hidden", !(s === "3.6" && D.demo));
+      if (s === "3.6" && D.demo && !topo.getAttribute("src")) topo.src = "./data/topo_demo_alur.png";
       cvRaw.classList.toggle("hidden", s === "4.0");
       q(".ps-label.raw").classList.toggle("hidden", s === "4.0");
-      q(".ps-label.raw").textContent = s.startsWith("3.") ? "Sinyal bersih yang dianalisis" : cut ? (D.demo ? "Sebelum dipotong: satu rekaman menyambung" : "Sebelum diberi sekat") : hasSample ? "Sinyal mentah (raw)" : "Sinyal bersih";
+      q(".ps-label.raw").style.color = s.startsWith("3.") ? "#1E8E5A" : "";
+      q(".ps-label.raw").textContent = s.startsWith("3.") ? "Sebelum diolah: sinyal bersih dari 2.7" : cut ? (D.demo ? "Sebelum dipotong: satu rekaman menyambung" : "Sebelum diberi sekat") : hasSample ? "Sinyal mentah (raw)" : "Sinyal bersih";
       if (s === "4.0") head.insertAdjacentHTML("afterend", `<div class="ps-table">${table()}</div>`);
       if (anak) {
         const i = URUTAN.indexOf(s);
@@ -367,18 +526,26 @@
       const target = seriesFor(s);
       if (!st.paused) st.t = (st.t + dt * 0.8) % (target.length / fs);
       if (s.startsWith("3.")) {
-        wave(cvRaw, target, fs, "#1E8E5A", st.t);
-        s === "3.1" ? psdView(cvProc) : bandView(cvProc);
+        const top = wave(cvRaw, target, fs, "#1E8E5A", st.t);
+        if (s === "3.1") hannView(cvProc, top, target, fs, st.t);
+        else if (s === "3.2") welchView(cvProc, target, fs);
+        else if (s === "3.3") bandWaveView(cvProc, target, fs, st.t);
+        else if (s === "3.4") tbrView(cvProc, target, fs, st.t);
+        else if (s === "3.5") bergerView(cvProc, st.t);
+        else if (!D.demo) {
+          const { ctx } = canvasCtx(cvProc, 60);
+          ctx.fillStyle = "#5B6472"; ctx.font = "600 12px Inter, sans-serif"; ctx.fillText("Peta topografi belum tersedia untuk data ini.", 12, 34);
+        }
         return;
       }
-      wave(cvRaw, seriesFor("raw"), fs, "#C62828", st.t);
+      wave(cvRaw, seriesFor("raw"), fs, "#C62828", st.t, adaOtot() ? "noise" : null);
       let ys = target;
       if (st.prev && st.morph < 1 && st.prev.length === target.length) {
         const a = st.morph * st.morph * (3 - 2 * st.morph);
         ys = target.map((v, i) => st.prev[i] * (1 - a) + v * a);
       }
       const color = ["raw", "2.2"].includes(s) ? "#C62828" : ["2.3", "2.4", "2.5"].includes(s) ? "#2F7DE1" : "#1E8E5A";
-      const g = wave(cvProc, ys, fs, color, st.t);
+      const g = wave(cvProc, ys, fs, s === "2.2" ? "#1E8E5A" : color, st.t, adaOtot() ? (s === "raw" ? "noise" : "cut") : null);
       if (s === "2.7") windowsOverlay(g, ys, fs);
     }
 
