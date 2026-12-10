@@ -12,7 +12,7 @@
     "2.5": "Referensi rata-rata", "2.6": "ICA buang kedipan", "2.7": "Jendela 2 detik", "3.1": "Jendela Hann & spektrum", "3.2": "Rata-rata spektrum (Welch)", "3.3": "Daya pita", "3.4": "Rasio theta/beta", "3.5": "Gelombang alfa & efek Berger", "3.6": "Peta topografi", "4.0": "Hasil akhir anak ini",
   };
   const KET = {
-    raw: "Rekaman apa adanya: garis dasar masih bergeser jauh dari 0 µV, bercampur drift, listrik, kedipan, dan otot.",
+    raw: "Gelombang di atas adalah cuplikan rekaman mentah. Garis dasar dan noise masih tampak karena sinyal belum melalui preprocessing.",
     "2.1": "Garis tegak = instruksi. Arsir merah = 1 detik transisi yang dibuang. Blok berwarna = bagian yang dipakai.",
     "2.2": "Atas: noise otot (arsir oranye) berupa getaran sangat rapat, tajam, dan tiba-tiba, beda dari gelombang otak di sekitarnya. Bawah: bagian itu terdeteksi lalu dikeluarkan (kosong), sisanya dipakai.",
     "2.3": "Setelah band-pass 1–40 Hz: pergeseran garis dasar dan noise frekuensi tinggi hilang.",
@@ -127,6 +127,10 @@
         <div class="ps-label raw">Sinyal mentah (raw)</div>
         <canvas class="anim-canvas ps-raw"></canvas>
         <div class="ps-label proc"></div>
+        <div class="card soft-warn ps-input-note hidden" style="margin:0 0 10px">
+          <b>Tahap Input belum mengolah sinyal.</b><br>
+          Pada subbab 1.1–1.4, aplikasi membaca sumber data, aturan seleksi, berkas, dan penanda waktu. Gelombang masih sama dengan rekaman mentah. Filter dan pembersihan sinyal baru dimulai pada Tahap 2.
+        </div>
         <canvas class="anim-canvas ps-proc"></canvas>
         <img class="ps-topo hidden" alt="Peta topografi alfa dan TBR di empat kondisi" style="width:100%;border-radius:10px;border:1px solid var(--line)">
         <div class="ps-overview hidden"><input type="range" class="slider ps-scrub" min="0" max="100" step="0.5" value="0" aria-label="Geser waktu"></div>
@@ -433,7 +437,8 @@
       const cut = s === "2.1";
       const hasSample = !!sampleFor(D, st.key);
       container.querySelectorAll("[data-k]").forEach((b) => b.classList.toggle("active", b.dataset.k === st.key));
-      head.textContent = s === "raw" ? "Titik awal (belum diolah)" : `${s.startsWith("3.") ? "Setelah diolah" : "Hasil olahan"} · ${s.match(/^[23]\./) ? s + " " : ""}${LABEL[s] || ""}`;
+      q(".ps-title").textContent = s === "raw" ? "Sinyal EEG pada Tahap Input" : "Perbandingan Sinyal EEG: Mentah vs Hasil Olahan";
+      head.textContent = s === "raw" ? "Belum ada hasil olahan pada tahap ini" : `${s.startsWith("3.") ? "Setelah diolah" : "Hasil olahan"} · ${s.match(/^[23]\./) ? s + " " : ""}${LABEL[s] || ""}`;
       let note = KET[s] || "";
       if (!hasSample && s !== "4.0" && !s.startsWith("3.")) note = "Rekaman mentah untuk kondisi ini tidak tersimpan di data web; yang tampil hanya hasil akhirnya (bersih). " + (cut ? note : "");
       if (cut && !D.demo) note += " Data ini hanya menyimpan potongan bersih, jadi sinyal di jeda transisi dikosongkan.";
@@ -446,7 +451,8 @@
       q(".ps-overview").classList.toggle("hidden", !cut);
       q(".ps-winl").classList.toggle("hidden", cut || s === "4.0");
       q(".ps-table")?.remove();
-      cvProc.classList.toggle("hidden", s === "4.0" || (s === "3.6" && D.demo));
+      cvProc.classList.toggle("hidden", s === "raw" || s === "4.0" || (s === "3.6" && D.demo));
+      q(".ps-input-note").classList.toggle("hidden", s !== "raw");
       const topo = q(".ps-topo");
       topo.classList.toggle("hidden", !(s === "3.6" && D.demo));
       if (s === "3.6" && D.demo && !topo.getAttribute("src")) topo.src = "./data/topo_demo_alur.png";
@@ -546,6 +552,7 @@
         return;
       }
       wave(cvRaw, seriesFor(s === "raw" ? "raw" : "2.2"), fs, "#C62828", st.t, s !== "raw" && adaOtot() ? (s === "2.2" ? "noise" : "abu") : null);
+      if (s === "raw") return;
       let ys = target;
       if (st.prev && st.morph < 1 && st.prev.length === target.length) {
         const a = st.morph * st.morph * (3 - 2 * st.morph);
