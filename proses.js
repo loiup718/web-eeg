@@ -20,7 +20,7 @@
     "2.5": "Referensi rata-rata semua kanal dan resample ke 250 Hz.",
     "2.6": "Komponen kedipan/gerak mata dibuang dengan ICA.",
     "2.7": "Sinyal dibagi jendela 2 detik. Hijau = dipakai, merah = terkena otot atau ptp melewati ambang T.",
-    "3.1": "Potongan 2 detik (arsir ungu di atas, bergeser tiap 5 detik) dikali jendela Hann sehingga ujungnya mengecil ke nol, lalu diubah ke spektrum frekuensi.",
+    "3.1": "Potongan 2 detik yang dipilih (arsir ungu) maju setiap 1 detik sehingga antarjendela bertumpang tindih 50%. Potongan dikali jendela Hann agar ujungnya mengecil ke nol, lalu diubah ke spektrum frekuensi.",
     "3.2": "Garis tipis = spektrum tiap jendela 2 detik dari sinyal di atas (masih naik-turun). Garis tebal = rata-ratanya, lebih stabil.",
     "3.3": "Sinyal bersih dipisah menjadi gelombang delta, theta, alfa, dan beta. Makin besar ayunannya, makin besar dayanya.",
     "3.4": "Dari sinyal bersih diambil gelombang theta dan beta (skala sama), lalu dayanya dibandingkan: TBR = theta / beta.",
@@ -348,18 +348,18 @@
       ctx.stroke();
     }
 
-    function hannView(cv, top, ys, fs, from, geser, total) {
+    function hannView(cv, top, ys, fs, pilih, geser, total) {
       // tandai potongan 2 detik pada grafik atas
       const { ctx: c0, padL, gw, h: h0 } = top;
       c0.fillStyle = "rgba(124,92,214,.13)"; c0.fillRect(padL + gw * (geser / st.win), 8, gw * Math.min(1, 2 / st.win), h0 - 28);
 
       const { ctx, w } = canvasCtx(cv, 360);
-      const L = Math.round(2 * fs), i0 = Math.floor(from * fs);
+      const L = Math.round(2 * fs), i0 = Math.floor(pilih * fs);
       const seg = Array.from({ length: L }, (_, n) => ys[(i0 + n) % ys.length]);
       const mean = seg.reduce((a, b) => a + b, 0) / L;
       const hann = seg.map((v, n) => (v - mean) * (0.5 - 0.5 * Math.cos((2 * Math.PI * n) / L)));
       const vmax = peakOf([seg]), x0 = 58, g = w - x0 - 8, mid = 95;
-      ctx.fillStyle = "#7C5CD6"; ctx.font = "700 12px Inter, sans-serif"; ctx.fillText(`Potongan ${from + 1}/${total} × jendela Hann (abu = sebelum dikali)`, x0, 14);
+      ctx.fillStyle = "#7C5CD6"; ctx.font = "700 12px Inter, sans-serif"; ctx.fillText(`Potongan ${pilih + 1}/${total} × jendela Hann (abu = sebelum dikali)`, x0, 14);
       ctx.fillStyle = "#5B6472"; ctx.font = "600 10px Inter, sans-serif";
       ctx.fillText(`+${fmt(vmax, 0)} µV`, 4, 34); ctx.fillText("0", 4, mid + 3); ctx.fillText(`−${fmt(vmax, 0)} µV`, 4, 164);
       [[seg.map((v) => v - mean), "#B8BEC9", 1.2], [hann, "#7C5CD6", 1.9]].forEach(([arr, col, lw]) => {
@@ -529,7 +529,7 @@
         if (s === "3.1") {
           if (!st.paused) st.hannT += dt;
           const total = Math.max(1, Math.floor(target.length / fs - 2) + 1);
-          const k = Math.floor(st.hannT / 5) % total, hal = Math.max(1, st.win - 1);
+          const k = Math.floor(st.hannT) % total, hal = Math.max(1, st.win - 1);
           const from = Math.floor(k / hal) * hal;
           hannView(cvProc, wave(cvRaw, target, fs, "#1E8E5A", from), target, fs, k, k - from, total);
           return;
