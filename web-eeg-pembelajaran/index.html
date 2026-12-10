@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EEG 4 Kondisi – Kelompok 3 – Pengolahan Sinyal Biomedik</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js" defer></script>
+</head>
+<body>
+  <!-- TOP HEADER -->
+  <header class="topbar">
+    <div class="topbar-left">
+      <div class="logo-badge" aria-hidden="true">
+        <svg viewBox="0 0 36 24" class="logo-wave">
+          <path d="M2 12 Q6 3, 10 12 T18 12 T26 5 T34 12" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" />
+        </svg>
+      </div>
+      <div>
+        <div class="topbar-title">EEG 4 Kondisi</div>
+        <div class="topbar-sub" id="hdr-sub">Kelompok 3 · Pengolahan Sinyal Biomedik</div>
+      </div>
+    </div>
+    <div class="topbar-pills" id="hdr-pills">
+      <span class="cond-pill" style="--c:#7C5CD6"><i class="dot"></i>Mata tertutup</span>
+      <span class="cond-pill" style="--c:#2F7DE1"><i class="dot"></i>Mata terbuka</span>
+      <span class="cond-pill" style="--c:#E8912D"><i class="dot"></i>Video</span>
+      <span class="cond-pill" style="--c:#2BA66B"><i class="dot"></i>Tugas kognitif</span>
+    </div>
+  </header>
+
+  <div class="app-shell">
+    <!-- SIDEBAR -->
+    <aside class="sidebar">
+      <div class="nav-label">MENU PEMBELAJARAN & ANALISIS</div>
+      <nav class="nav-list" id="sidebar-nav">
+        <button class="nav-item active" data-page="beranda">
+          <span class="nav-icon">⌂</span>
+          <span>Beranda</span>
+        </button>
+        <button class="nav-item" data-page="alur">
+          <span class="nav-icon">⇢</span>
+          <span>Alur Analisis</span>
+        </button>
+        <button class="nav-item" data-page="anak">
+          <span class="nav-icon">∿</span>
+          <span>Analisis per Anak</span>
+        </button>
+        <button class="nav-item" data-page="grup">
+          <span class="nav-icon">▥</span>
+          <span>Hasil Kelompok</span>
+        </button>
+        <button class="nav-item" data-page="lab">
+          <span class="nav-icon">⚡</span>
+          <span>Lab Animasi</span>
+          <span class="nav-badge">Interaktif</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-status-box">
+        <div class="sb-box-title">STATUS DATA AKTIF</div>
+        <div class="sb-stat-row">
+          <span class="sb-k">Anak:</span>
+          <span class="sb-v" id="sb-active-child">Belum dipilih</span>
+        </div>
+        <div class="sb-stat-row">
+          <span class="sb-k">Kelompok:</span>
+          <span class="sb-v" id="sb-active-group">Belum dimuat</span>
+        </div>
+        <button class="btn btn-soft btn-sm full-w" id="btn-quick-demo" title="Muat data simulasi realistis untuk langsung belajar & mencoba grafik">
+          ✨ Muat Data Simulasi Belajar
+        </button>
+      </div>
+
+      <div class="sidebar-footer" id="sb-footer">
+        Kelompok 3<br />Pengolahan Sinyal Biomedik – ITS
+      </div>
+    </aside>
+
+    <!-- MAIN CONTENT -->
+    <main class="main-content" id="main-content">
+      <!-- PAGE 1: BERANDA -->
+      <section class="page active" id="page-beranda"></section>
+
+      <!-- PAGE 2: ALUR ANALISIS (4 Tahap: Input -> Preprocessing -> Processing -> Statistik) -->
+      <section class="page" id="page-alur"></section>
+
+      <!-- PAGE 3: ANALISIS PER ANAK -->
+      <section class="page" id="page-anak"></section>
+
+      <!-- PAGE 4: HASIL KELOMPOK -->
+      <section class="page" id="page-grup"></section>
+
+      <!-- PAGE 5: LAB ANIMASI INTERAKTIF -->
+      <section class="page" id="page-lab"></section>
+    </main>
+  </div>
+
+  <!-- BOTTOM STATUS BAR -->
+  <footer class="statusbar">
+    <span class="status-dot" id="status-dot"></span>
+    <span id="status-text">Siap. Pilih menu atau muat data untuk mulai belajar dan menganalisis EEG.</span>
+  </footer>
+
+  <!-- TOOLTIP POPOVER FOR GLOSSARY -->
+  <div class="glossary-popover hidden" id="glossary-popover"></div>
+
+  <script src="./animations.js"></script>
+  <script src="./standalone.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
