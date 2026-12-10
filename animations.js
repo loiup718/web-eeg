@@ -1115,9 +1115,6 @@
             </select>
           </div>
         </div>
-        <div class="cmp-step-bar">
-          ${stepsList.map((s) => `<button class="cmp-pill ${s.code === activeCode ? "active" : ""}" data-code="${s.code}">${s.label}</button>`).join("")}
-        </div>
         <div class="cmp-grid">
           <div class="cmp-col">
             <div class="cmp-col-head raw">🔴 Sinyal EEG Benar-Benar Mentah (Raw)</div>
@@ -1142,14 +1139,12 @@
     function setStep(code, notify = true) {
       const normalized = stepsList.find((s) => s.code === code) ? code : "2.3";
       activeCode = normalized;
-      container.querySelectorAll(".cmp-pill").forEach((b) => b.classList.toggle("active", b.dataset.code === activeCode));
       const found = stepsList.find((s) => s.code === activeCode);
       procHead.textContent = `🟢 Hasil Olahan · ${found ? found.label : activeCode}`;
       capEl.textContent = descriptions[activeCode] || "";
       if (notify && typeof opts.onStep === "function") opts.onStep(activeCode);
     }
 
-    container.querySelectorAll(".cmp-pill").forEach((b) => b.addEventListener("click", () => setStep(b.dataset.code)));
     btnPlay.addEventListener("click", () => {
       paused = !paused;
       btnPlay.textContent = paused ? "▶ Putar" : "⏸ Jeda";

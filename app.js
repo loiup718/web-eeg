@@ -236,7 +236,7 @@
       const k = cv.dataset.waveCond;
       EEGAnim.mountWavePreview(cv, k, M.warna[k]);
     });
-    $("#btn-go-lab-from-home", host).addEventListener("click", () => openPage("lab"));
+    $("#btn-go-lab-from-home", host)?.addEventListener("click", () => openPage("lab"));
 
     // Animasi highlight berurutan pada flow 4 tahap + klik menuju Alur Analisis
     const steps = $$(".hflow-box", host);
@@ -588,15 +588,15 @@
       btn.addEventListener("click", () => selectStage(Number(btn.dataset.stage), btn.dataset.step));
     });
 
-    $("#alur-roi-sel", host).addEventListener("change", async (e) => {
+    $("#alur-roi-sel", host)?.addEventListener("change", async (e) => {
       S.alurRoi = e.target.value;
       await refreshSubjectAndGroupForAlur();
     });
-    $("#alur-met-sel", host).addEventListener("change", async (e) => {
+    $("#alur-met-sel", host)?.addEventListener("change", async (e) => {
       S.alurMet = e.target.value;
       await refreshSubjectAndGroupForAlur();
     });
-    $("#alur-refresh-btn", host).addEventListener("click", refreshSubjectAndGroupForAlur);
+    $("#alur-refresh-btn", host)?.addEventListener("click", refreshSubjectAndGroupForAlur);
 
     renderAlurStageDetail();
   }
@@ -895,7 +895,7 @@ Penurunan alfa oksipital (%) = (α_tutup − α_buka) / α_tutup × 100%  (&gt; 
     bindGlossary(det);
     if (b.kode === "input" && $("#ds-btn-scan", det)) bindDatasetSectionEvents(det);
 
-    $("#btn-alur-next", det).addEventListener("click", () => {
+    $("#btn-alur-next", det)?.addEventListener("click", () => {
       S.alurStage = i < M.bagian.length - 1 ? i + 1 : 0;
       S.alurTarget = M.bagian[S.alurStage].langkah[0][1];
       renderAlur();
@@ -1136,15 +1136,15 @@ Penurunan alfa oksipital (%) = (α_tutup − α_buka) / α_tutup × 100%  (&gt; 
     });
 
     $("#inp-upload-sub-files", host)?.addEventListener("change", (e) => uploadSubjectFilesFromInput(e.target.files));
-    $("#sel-anak", host).addEventListener("change", (e) => updateTaskSelectorsForSubject(e.target.value));
-    $("#btn-demo-anak", host).addEventListener("click", loadDemoSubject);
-    $("#sel-anak-roi", host).addEventListener("change", async (e) => {
+    $("#sel-anak", host)?.addEventListener("change", (e) => updateTaskSelectorsForSubject(e.target.value));
+    $("#btn-demo-anak", host)?.addEventListener("click", loadDemoSubject);
+    $("#sel-anak-roi", host)?.addEventListener("change", async (e) => {
       if (!S.subjectData) return;
       const r = await api(`/api/subject-view?roi=${encodeURIComponent(e.target.value)}`);
       if (r.ok) { S.subjectData = r; renderSubjectCharts(); }
     });
 
-    $("#btn-proses-anak", host).addEventListener("click", async () => {
+    $("#btn-proses-anak", host)?.addEventListener("click", async () => {
       const sid = $("#sel-anak", host).value;
       if (!sid) return setStatus("Pilih folder & anak terlebih dahulu, atau gunakan Muat Data Simulasi.", "warn");
       const video = $("#sel-anak-vid", host)?.value || M.video_default;
@@ -1161,17 +1161,17 @@ Penurunan alfa oksipital (%) = (α_tutup − α_buka) / α_tutup × 100%  (&gt; 
     });
 
     // Signal controls
-    $("#chk-show-alpha", host).addEventListener("change", (e) => { S.sigShowAlpha = e.target.checked; drawAllSignals(); });
-    $("#sig-slider", host).addEventListener("input", (e) => { S.sigWinStart = parseFloat(e.target.value); drawAllSignals(); });
-    $("#sig-width", host).addEventListener("change", (e) => { S.sigWinWidth = e.target.value === "all" ? 9999 : parseFloat(e.target.value); drawAllSignals(); });
-    $("#sig-start", host).addEventListener("click", () => { S.sigWinStart = 0; drawAllSignals(); });
-    $("#sig-prev", host).addEventListener("click", () => { S.sigWinStart = Math.max(0, S.sigWinStart - getSigW() * 0.5); drawAllSignals(); });
-    $("#sig-next", host).addEventListener("click", () => { S.sigWinStart = Math.min(getSigMaxStart(), S.sigWinStart + getSigW() * 0.5); drawAllSignals(); });
-    $("#sig-end", host).addEventListener("click", () => { S.sigWinStart = getSigMaxStart(); drawAllSignals(); });
-    $("#btn-play-sig", host).addEventListener("click", toggleSigSweep);
+    $("#chk-show-alpha", host)?.addEventListener("change", (e) => { S.sigShowAlpha = e.target.checked; drawAllSignals(); });
+    $("#sig-slider", host)?.addEventListener("input", (e) => { S.sigWinStart = parseFloat(e.target.value); drawAllSignals(); });
+    $("#sig-width", host)?.addEventListener("change", (e) => { S.sigWinWidth = e.target.value === "all" ? 9999 : parseFloat(e.target.value); drawAllSignals(); });
+    $("#sig-start", host)?.addEventListener("click", () => { S.sigWinStart = 0; drawAllSignals(); });
+    $("#sig-prev", host)?.addEventListener("click", () => { S.sigWinStart = Math.max(0, S.sigWinStart - getSigW() * 0.5); drawAllSignals(); });
+    $("#sig-next", host)?.addEventListener("click", () => { S.sigWinStart = Math.min(getSigMaxStart(), S.sigWinStart + getSigW() * 0.5); drawAllSignals(); });
+    $("#sig-end", host)?.addEventListener("click", () => { S.sigWinStart = getSigMaxStart(); drawAllSignals(); });
+    $("#btn-play-sig", host)?.addEventListener("click", toggleSigSweep);
 
-    $("#btn-save-sinyal", host).addEventListener("click", () => exportCompositeCanvas(M.kond.map((k) => $(`#cv-sig-${k}`)), `${S.subjectData.sid}_sinyal.png`));
-    $("#btn-save-spek", host).addEventListener("click", () => exportCompositeCanvas(M.kond.map((k) => $(`#cv-spek-${k}`)), `${S.subjectData.sid}_spektrum.png`));
+    $("#btn-save-sinyal", host)?.addEventListener("click", () => exportCompositeCanvas(M.kond.map((k) => $(`#cv-sig-${k}`)), `${S.subjectData.sid}_sinyal.png`));
+    $("#btn-save-spek", host)?.addEventListener("click", () => exportCompositeCanvas(M.kond.map((k) => $(`#cv-spek-${k}`)), `${S.subjectData.sid}_spektrum.png`));
   }
 
   function populateSubjectDropdown(subjects) {
@@ -1662,7 +1662,7 @@ Penurunan alfa oksipital (%) = (α_tutup − α_buka) / α_tutup × 100%  (&gt; 
       </div>
     `;
 
-    $("#btn-demo-grup", host).addEventListener("click", async () => {
+    $("#btn-demo-grup", host)?.addEventListener("click", async () => {
       try {
         setStatus("Membuat data kelompok sintetis untuk latihan (bukan peserta nyata) …", "busy");
         const r = await api("/api/load-demo-group", { method: "POST", body: "{}" });
@@ -1672,7 +1672,7 @@ Penurunan alfa oksipital (%) = (α_tutup − α_buka) / α_tutup × 100%  (&gt; 
       } catch (e) { setStatus(e.message, "err"); }
     });
 
-    $("#inp-upload-grup", host).addEventListener("change", async (e) => {
+    $("#inp-upload-grup", host)?.addEventListener("change", async (e) => {
       const files = Array.from(e.target.files || []);
       if (!files.length) return;
       try {
@@ -1695,7 +1695,7 @@ Penurunan alfa oksipital (%) = (α_tutup − α_buka) / α_tutup × 100%  (&gt; 
       } catch (err) { setStatus("Gagal membaca file: " + err.message, "err"); }
     });
 
-    $("#btn-batch-run", host).addEventListener("click", async () => {
+    $("#btn-batch-run", host)?.addEventListener("click", async () => {
       try {
         const res = await api("/api/batch-process", { method: "POST", body: "{}" });
         S.batchJobId = res.job_id;
@@ -1706,19 +1706,19 @@ Penurunan alfa oksipital (%) = (α_tutup − α_buka) / α_tutup × 100%  (&gt; 
       } catch (e) { setStatus(e.message, "err"); }
     });
 
-    $("#btn-batch-stop", host).addEventListener("click", async () => {
+    $("#btn-batch-stop", host)?.addEventListener("click", async () => {
       if (!S.batchJobId) return;
       await api("/api/batch-stop", { method: "POST", body: JSON.stringify({ job_id: S.batchJobId }) });
       $("#grup-status-txt", host).textContent = "Menghentikan setelah anak yang sedang diproses …";
     });
 
-    $("#sel-grup-roi", host).addEventListener("change", refreshGroupStats);
-    $("#sel-grup-met", host).addEventListener("change", refreshGroupStats);
-    $("#btn-copy-report", host).addEventListener("click", () => {
+    $("#sel-grup-roi", host)?.addEventListener("change", refreshGroupStats);
+    $("#sel-grup-met", host)?.addEventListener("change", refreshGroupStats);
+    $("#btn-copy-report", host)?.addEventListener("click", () => {
       navigator.clipboard?.writeText($("#txt-grup-report", host).value || "");
       setStatus("Kalimat laporan disalin ke clipboard!", "ok");
     });
-    $("#btn-save-grup", host).addEventListener("click", () => {
+    $("#btn-save-grup", host)?.addEventListener("click", () => {
       const a = document.createElement("a");
       a.href = $("#cv-grup-box").toDataURL("image/png");
       a.download = "hasil_kelompok.png";
@@ -2444,7 +2444,7 @@ Penurunan alfa oksipital (%) = (α_tutup − α_buka) / α_tutup × 100%  (&gt; 
       $$("#sidebar-nav .nav-item").forEach((b) => {
         b.addEventListener("click", () => openPage(b.dataset.page));
       });
-      $("#btn-quick-demo").addEventListener("click", async () => {
+      $("#btn-quick-demo")?.addEventListener("click", async () => {
         openPage("anak");
         await loadDemoSubject();
         // Muat juga contoh grup agar Alur Analisis lengkap 1.1-5.4
