@@ -657,6 +657,27 @@
         <div class="formula-box">participants.tsv                                   ← usia, jenis kelamin setiap anak
 sub-&lt;ID&gt;/eeg/sub-&lt;ID&gt;_task-&lt;TUGAS&gt;_eeg.set          ← sinyal EEG (format EEGLAB)
 sub-&lt;ID&gt;/eeg/sub-&lt;ID&gt;_task-&lt;TUGAS&gt;_events.tsv       ← penanda waktu: onset (detik) dan value</div>
+        <div class="card" style="margin-top:14px">
+          <h3 class="card-title">Urutan umum sesi EEG HBN</h3>
+          <p class="step-readable">Urutan ini menjelaskan kapan tugas direkam dalam sesi, berbeda dari 4 tahap pengolahan di web.</p>
+          <div class="table-wrap"><table class="data-table"><thead><tr><th>Urutan</th><th>Rekaman / kegiatan</th></tr></thead><tbody>
+            <tr><td>1</td><td><b>Resting State</b> — mata terbuka dan mata tertutup</td></tr>
+            <tr><td>2–3</td><td>Sequence Learning, lalu Symbol Search</td></tr>
+            <tr><td>4</td><td>Surround Suppression run 1</td></tr>
+            <tr><td>5</td><td>Contrast Change Detection run 1</td></tr>
+            <tr><td>6</td><td>Video 1</td></tr>
+            <tr><td>7</td><td>Contrast Change Detection run 2</td></tr>
+            <tr><td>8</td><td>Video 2</td></tr>
+            <tr><td>9</td><td>Contrast Change Detection run 3</td></tr>
+            <tr><td>10</td><td>Video 3</td></tr>
+            <tr><td>11</td><td>Surround Suppression run 2</td></tr>
+            <tr><td>12</td><td>Video 4 — selalu menjadi video terakhir</td></tr>
+          </tbody></table></div>
+          <div class="arti-box"><div class="arti-box-title">Catatan urutan peserta</div>
+            Tiga video pertama diputar dalam urutan acak antar peserta. Karena itu, urutan umum ini tidak memastikan apakah video tertentu menjadi Video 1, 2, atau 3 untuk seorang peserta. Periksa berkas <code>block_perm</code> jika tersedia; berkas tersebut tidak ditemukan pada dua folder dataset yang diperiksa untuk proyek ini.
+          </div>
+          <p class="muted" style="font-size:12px">Sumber urutan: <a href="https://fcon_1000.projects.nitrc.org/indi/cmi_healthy_brain/EEG_Eyetracking_Protocol.html" target="_blank" rel="noopener">Protokol EEG HBN</a>.</p>
+        </div>
       `);
       const part = M.state?.participants;
       const folderSubs = M.state?.subjects || [];

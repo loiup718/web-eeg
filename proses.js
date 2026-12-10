@@ -20,7 +20,7 @@
     "2.5": "Referensi rata-rata semua kanal dan resample ke 250 Hz.",
     "2.6": "Komponen kedipan/gerak mata dibuang dengan ICA.",
     "2.7": "Sinyal dibagi jendela 2 detik. Hijau = dipakai, merah = terkena otot atau ptp melewati ambang T.",
-    "3.1": "Potongan 2 detik (arsir ungu di atas) dikali jendela Hann sehingga ujungnya mengecil ke nol, lalu diubah ke spektrum frekuensi.",
+    "3.1": "Potongan 2 detik (arsir ungu di atas, bergeser tiap 5 detik) dikali jendela Hann sehingga ujungnya mengecil ke nol, lalu diubah ke spektrum frekuensi.",
     "3.2": "Garis tipis = spektrum tiap jendela 2 detik dari sinyal di atas (masih naik-turun). Garis tebal = rata-ratanya, lebih stabil.",
     "3.3": "Sinyal bersih dipisah menjadi gelombang delta, theta, alfa, dan beta. Makin besar ayunannya, makin besar dayanya.",
     "3.4": "Dari sinyal bersih diambil gelombang theta dan beta (skala sama), lalu dayanya dibandingkan: TBR = theta / beta.",
@@ -109,7 +109,7 @@
     const id = container.id || "p";
     mount.owner = mount.owner || {};
     mount.owner[id] = my;
-    const st = { key: opts.cond || "EC", step: toStep(opts.step || "raw"), zoom: 1, win: 4, t: 0, tl: 0, paused: false, auto: false, autoT: 0, morph: 1, prev: null };
+    const st = { key: opts.cond || "EC", step: toStep(opts.step || "raw"), zoom: 1, win: 4, t: 0, tl: 0, paused: false, auto: false, autoT: 0, morph: 1, prev: null, hannT: 0 };
 
     container.innerHTML = `
       <div class="ps-box">
@@ -145,7 +145,7 @@
       if (!s) return D.signals[st.key].y.slice(0, 2000);
       if (["raw", "2.1", "2.2"].includes(step)) {
         const r = s.raw_with_dc || s.raw;
-        return adaOtot() ? memo(`otot|${st.key}`, () => tambahOtot(r, s.fs)) : r;
+        return step !== "raw" && adaOtot() ? memo(`otot|${st.key}`, () => tambahOtot(r, s.fs)) : r;
       }
       if (["2.3", "2.4"].includes(step)) return s.filt;
       if (step === "2.5") return s.pre_ica;
@@ -179,7 +179,7 @@
       });
     }
 
-    // mark: "noise" = tandai semburan otot, "cut" = keluarkan bagian otot
+    // mark: "noise" = oranye (2.2), "abu" = abu-abu, "cut" = keluarkan bagian otot
     function wave(cv, ys, fs, color, from, mark) {
       const { ctx, w, h } = canvasCtx(cv, 250);
       const padL = 58, gw = w - padL - 8;
@@ -196,9 +196,9 @@
           if (!otot(i)) continue;
           let j = i; while (j + 1 < N && otot(j + 1)) j++;
           const x0 = X(i), bw = X(j) - x0;
-          ctx.fillStyle = mark === "cut" ? "rgba(107,114,128,.14)" : "rgba(232,145,45,.18)";
+          ctx.fillStyle = mark === "noise" ? "rgba(232,145,45,.18)" : "rgba(107,114,128,.14)";
           ctx.fillRect(x0, 8, bw, h - 28);
-          ctx.fillStyle = mark === "cut" ? "#4B5563" : "#B45309"; ctx.font = "700 11px Inter, sans-serif";
+          ctx.fillStyle = mark === "noise" ? "#B45309" : "#4B5563"; ctx.font = "700 11px Inter, sans-serif";
           if (bw > 62) ctx.fillText(mark === "cut" ? "otot dibuang" : "noise otot", x0 + 5, h - 28);
           i = j;
         }
@@ -207,7 +207,7 @@
       for (let i = 1; i < N; i++) {
         const o = otot(i) || otot(i - 1);
         if (o && mark === "cut") continue;
-        ctx.strokeStyle = o ? "#D97706" : color; ctx.beginPath();
+        ctx.strokeStyle = o ? (mark === "noise" ? "#D97706" : "#9CA3AF") : color; ctx.beginPath();
         ctx.moveTo(X(i - 1), Y(ys[(i0 + i - 1) % ys.length]));
         ctx.lineTo(X(i), Y(ys[(i0 + i) % ys.length]));
         ctx.stroke();
@@ -348,10 +348,10 @@
       ctx.stroke();
     }
 
-    function hannView(cv, top, ys, fs, from) {
+    function hannView(cv, top, ys, fs, from, geser, total) {
       // tandai potongan 2 detik pada grafik atas
       const { ctx: c0, padL, gw, h: h0 } = top;
-      c0.fillStyle = "rgba(124,92,214,.13)"; c0.fillRect(padL, 8, gw * Math.min(1, 2 / st.win), h0 - 28);
+      c0.fillStyle = "rgba(124,92,214,.13)"; c0.fillRect(padL + gw * (geser / st.win), 8, gw * Math.min(1, 2 / st.win), h0 - 28);
 
       const { ctx, w } = canvasCtx(cv, 360);
       const L = Math.round(2 * fs), i0 = Math.floor(from * fs);
@@ -359,7 +359,7 @@
       const mean = seg.reduce((a, b) => a + b, 0) / L;
       const hann = seg.map((v, n) => (v - mean) * (0.5 - 0.5 * Math.cos((2 * Math.PI * n) / L)));
       const vmax = peakOf([seg]), x0 = 58, g = w - x0 - 8, mid = 95;
-      ctx.fillStyle = "#7C5CD6"; ctx.font = "700 12px Inter, sans-serif"; ctx.fillText("Potongan 2 s × jendela Hann (abu = sebelum dikali)", x0, 14);
+      ctx.fillStyle = "#7C5CD6"; ctx.font = "700 12px Inter, sans-serif"; ctx.fillText(`Potongan ${from + 1}/${total} × jendela Hann (abu = sebelum dikali)`, x0, 14);
       ctx.fillStyle = "#5B6472"; ctx.font = "600 10px Inter, sans-serif";
       ctx.fillText(`+${fmt(vmax, 0)} µV`, 4, 34); ctx.fillText("0", 4, mid + 3); ctx.fillText(`−${fmt(vmax, 0)} µV`, 4, 164);
       [[seg.map((v) => v - mean), "#B8BEC9", 1.2], [hann, "#7C5CD6", 1.9]].forEach(([arr, col, lw]) => {
@@ -440,7 +440,7 @@
       if (cut && D.demo) note += " Sinyal di jeda transisi adalah ilustrasi.";
       if (!D.demo && st.key === "EC" && hasSample && !cut && !s.startsWith("3.") && s !== "4.0") note += ` Contoh 8 detik ini dari blok ${String(sampleFor(D, st.key).kondisi).toLowerCase()}.`;
       if (D.uploaded && ["2.2", "2.4", "2.6"].includes(s)) note = "Pengolahan di browser tidak melakukan langkah ini (deteksi otot, interpolasi kanal, ICA), jadi bentuk sinyal tidak berubah.";
-      if (adaOtot() && ["raw", "2.2"].includes(s)) note += " Noise otot di contoh ini sengaja ditambahkan (buatan) untuk latihan membedakan.";
+      if (adaOtot() && s === "2.2") note += " Noise otot di contoh ini sengaja ditambahkan (buatan) untuk latihan membedakan.";
       if (adaOtot() && ["2.3", "2.4", "2.5", "2.6"].includes(s)) note += " Bagian otot yang ditandai di 2.2 tetap dikeluarkan.";
       cap.textContent = note;
       q(".ps-overview").classList.toggle("hidden", !cut);
@@ -467,7 +467,7 @@
       const next = toStep(code);
       if (next !== st.step) {
         st.prev = seriesFor(st.step);
-        st.step = next; st.morph = 0;
+        st.step = next; st.morph = 0; st.hannT = 0;
         if (next === "2.1") { const tl = timeline(); st.tl = tl ? tl.from : 0; }
       }
       refresh();
@@ -475,7 +475,7 @@
     }
 
     container.querySelectorAll("[data-k]").forEach((b) => b.addEventListener("click", () => {
-      st.key = b.dataset.k; st.prev = null; st.t = 0; st.morph = 0;
+      st.key = b.dataset.k; st.prev = null; st.t = 0; st.morph = 0; st.hannT = 0;
       const tl = timeline(); st.tl = tl ? tl.from : 0;
       opts.onCond?.(st.key); refresh();
     }));
@@ -526,9 +526,16 @@
       const target = seriesFor(s);
       if (!st.paused) st.t = (st.t + dt * 0.8) % (target.length / fs);
       if (s.startsWith("3.")) {
-        const top = wave(cvRaw, target, fs, "#1E8E5A", st.t);
-        if (s === "3.1") hannView(cvProc, top, target, fs, st.t);
-        else if (s === "3.2") welchView(cvProc, target, fs);
+        if (s === "3.1") {
+          if (!st.paused) st.hannT += dt;
+          const total = Math.max(1, Math.floor(target.length / fs - 2) + 1);
+          const k = Math.floor(st.hannT / 5) % total, hal = Math.max(1, st.win - 1);
+          const from = Math.floor(k / hal) * hal;
+          hannView(cvProc, wave(cvRaw, target, fs, "#1E8E5A", from), target, fs, k, k - from, total);
+          return;
+        }
+        wave(cvRaw, target, fs, "#1E8E5A", st.t);
+        if (s === "3.2") welchView(cvProc, target, fs);
         else if (s === "3.3") bandWaveView(cvProc, target, fs, st.t);
         else if (s === "3.4") tbrView(cvProc, target, fs, st.t);
         else if (s === "3.5") bergerView(cvProc, st.t);
@@ -538,14 +545,14 @@
         }
         return;
       }
-      wave(cvRaw, seriesFor("raw"), fs, "#C62828", st.t, adaOtot() ? "noise" : null);
+      wave(cvRaw, seriesFor(s === "raw" ? "raw" : "2.2"), fs, "#C62828", st.t, s !== "raw" && adaOtot() ? (s === "2.2" ? "noise" : "abu") : null);
       let ys = target;
       if (st.prev && st.morph < 1 && st.prev.length === target.length) {
         const a = st.morph * st.morph * (3 - 2 * st.morph);
         ys = target.map((v, i) => st.prev[i] * (1 - a) + v * a);
       }
       const color = ["raw", "2.2"].includes(s) ? "#C62828" : ["2.3", "2.4", "2.5"].includes(s) ? "#2F7DE1" : "#1E8E5A";
-      const g = wave(cvProc, ys, fs, s === "2.2" ? "#1E8E5A" : color, st.t, adaOtot() ? (s === "raw" ? "noise" : "cut") : null);
+      const g = wave(cvProc, ys, fs, s === "2.2" ? "#1E8E5A" : color, st.t, s !== "raw" && adaOtot() ? "cut" : null);
       if (s === "2.7") windowsOverlay(g, ys, fs);
     }
 
