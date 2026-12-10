@@ -460,8 +460,10 @@
     if (!S.alurMet) S.alurMet = M.ukuran_grup[0];
 
     const host = $("#page-alur");
-    const subTag = S.subjectData
-      ? `Contoh anak: <b>${esc(S.subjectData.sid)}</b>`
+    const alurData = S.staticMode && S.alurDemoData ? S.alurDemoData : S.subjectData;
+    const subTag = S.staticMode
+      ? `Contoh pembelajaran: <b>Data simulasi · RestingState (mata tertutup)</b>`
+      : S.subjectData ? `Contoh anak: <b>${esc(S.subjectData.sid)}</b> · RestingState (mata tertutup)`
       : `Contoh anak: belum ada (buka <b>Analisis per Anak</b> atau tekan <b>Muat Data Simulasi Belajar</b>)`;
     const grpTag = S.groupData?.ok
       ? `Data kelompok: <b>${S.groupData.n} anak</b>`
@@ -515,8 +517,10 @@
     const initCmpCode = S.alurTarget;
     alurCmpCtrl = EEGAnim.mountRawVsProcessedComparison($("#alur-live-compare", host), {
       initialStep: initCmpCode,
-      samples: S.subjectData?.alur?.compare_samples || null,
-      sid: S.subjectData?.sid || null,
+      samples: alurData?.alur?.compare_samples || null,
+      sid: alurData?.sid || null,
+      dataLabel: S.staticMode ? "Simulasi belajar · RestingState (mata tertutup)" : `${S.subjectData?.sid || "Data" } · RestingState`,
+      showTransitionCut: true,
       onStep: (code) => {
         const ix = M.bagian.findIndex((stage) => stage.langkah.some((x) => x[1] === code));
         if (ix < 0) return;
@@ -630,7 +634,7 @@
     const det = $("#alur-detail");
     if (!det) return;
     const ls = b.langkah;
-    const sd = S.subjectData;
+    const sd = S.staticMode && S.alurDemoData ? S.alurDemoData : S.subjectData;
     const gd = S.groupData?.ok && S.groupData?.stat_ready !== false ? S.groupData : null;
     const stepsMap = sd?.alur?.steps || {};
 
@@ -705,9 +709,7 @@ sub-&lt;ID&gt;/eeg/sub-&lt;ID&gt;_task-&lt;TUGAS&gt;_events.tsv       ← penand
       }
       const s21 = stepsMap["2.1"];
       html += stepShell("2.1", `
-        <div class="formula-box">t₀ = onset_i + 1 s                                   (buang 1 detik pertama)
-t₁ = min( onset_(i+1) , onset_i + T_maks , t_akhir )   T_maks: 40 s tutup, 20 s buka
-indeks sampel: n = ⌊t × fs⌋</div>
+        <div class="formula-box"><b>Aturan pemotongan:</b><br>Mulai = waktu instruksi + 1 detik (detik penyesuaian dibuang).<br>Selesai = batas yang tercapai lebih dahulu: penanda berikutnya, batas durasi kondisi, atau akhir rekaman.<br><b>Contoh:</b> pada RestingState, blok mata tertutup berlangsung paling lama 40 detik; blok mata terbuka paling lama 20 detik.</div>
         <div class="anim-box">
           <div class="anim-header"><div class="anim-title">🎬 Animasi Pemotongan Kondisi &amp; Pembuangan 1 Detik Transisi <span class="anim-tag">Animasi Live</span></div></div>
           <canvas class="anim-canvas" id="cv-anim-21"></canvas>
@@ -1000,15 +1002,12 @@ Penurunan alfa oksipital (%) = (α_tutup − α_buka) / α_tutup × 100%  (&gt; 
 
         <div class="pipeline-tracker" id="anak-pipeline">
           ${[
-            ["1", "Baca & Potong"],
-            ["2", "Deteksi Otot"],
-            ["3", "Filter 1–40 Hz"],
-            ["4", "Kanal Buruk"],
-            ["5", "Ref & 250 Hz"],
-            ["6", "ICA Kedipan"],
-            ["7", "Jendela & PSD"],
+            ["Input", "Baca data & penanda kondisi"],
+            ["Preprocessing", "Potong dan bersihkan sinyal"],
+            ["Processing", "Ekstrak fitur EEG"],
+            ["Statistik", "Ringkas dan bandingkan"],
           ]
-            .map(([n, nm]) => `<div class="pipe-stage" data-stage="${Number(n) - 1}"><div class="ps-num">Tahap ${n}</div><div>${nm}</div></div>`)
+            .map(([nm, sub], i) => `<div class="pipe-stage" data-stage="${i}"><div class="ps-num">Tahap ${i + 1} · ${nm}</div><div>${sub}</div></div>`)
             .join("")}
         </div>
         <div style="display:flex;align-items:center;gap:12px">
@@ -1029,6 +1028,7 @@ Penurunan alfa oksipital (%) = (α_tutup − α_buka) / α_tutup × 100%  (&gt; 
             Belum ada data anak. Pilih folder data atau tekan <b>✨ Muat Data Simulasi Belajar</b>.
           </div>
           <div id="sinyal-body" class="hidden">
+            <div class="card signal-walkthrough-card" id="anak-walkthrough"></div>
             <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px">
               <div style="font-size:12.5px;color:var(--muted)" id="sinyal-suptitle"></div>
               <div style="display:flex;gap:8px;align-items:center">
@@ -1230,14 +1230,9 @@ Penurunan alfa oksipital (%) = (α_tutup − α_buka) / α_tutup × 100%  (&gt; 
       setStatus("Menyiapkan data simulasi belajar …", "busy");
       const roi = $("#sel-anak-roi")?.value || S.meta.roi[0];
       const pipe = $$("#anak-pipeline .pipe-stage");
-      for (let i = 0; i < pipe.length; i++) {
-        pipe.forEach((el, j) => {
-          el.classList.toggle("done", j < i);
-          el.classList.toggle("active", j === i);
-        });
-        $("#anak-pb").style.width = `${Math.round(((i + 1) / pipe.length) * 90)}%`;
-        await new Promise((r) => setTimeout(r, 95));
-      }
+      pipe.forEach((el, i) => { el.classList.remove("done"); el.classList.toggle("active", i === 0); });
+      $("#anak-pb").style.width = "25%";
+      await new Promise((r) => setTimeout(r, 180));
       const res = await api("/api/load-demo-subject", { method: "POST", body: JSON.stringify({ roi }) });
       pipe.forEach((el) => { el.classList.remove("active"); el.classList.add("done"); });
       $("#anak-pb").style.width = "100%";
@@ -1258,9 +1253,10 @@ Penurunan alfa oksipital (%) = (α_tutup − α_buka) / α_tutup × 100%  (&gt; 
         const j = await api(`/api/job-status?id=${jid}`);
         $("#anak-pb").style.width = `${j.pct}%`;
         $("#anak-progress-txt").textContent = j.message;
+        const mainStage = j.stage <= 0 ? 0 : j.stage <= 5 ? 1 : j.stage === 6 ? 2 : 3;
         $$("#anak-pipeline .pipe-stage").forEach((el, idx) => {
-          el.classList.toggle("done", j.status === "done" || idx < j.stage);
-          el.classList.toggle("active", j.status === "running" && idx === j.stage);
+          el.classList.toggle("done", j.status === "done" || idx < mainStage);
+          el.classList.toggle("active", j.status === "running" && idx === mainStage);
         });
         if (j.status === "done") {
           clearInterval(timer);
@@ -1328,6 +1324,25 @@ Penurunan alfa oksipital (%) = (α_tutup − α_buka) / α_tutup × 100%  (&gt; 
     drawAllSignals();
     drawAllSpectra();
     drawRingkasTab();
+    renderAnakWalkthrough(D);
+  }
+
+  function renderAnakWalkthrough(D) {
+    const box = $("#anak-walkthrough");
+    const stages = S.meta.bagian || [];
+    if (!box || !D?.alur?.compare_samples) return;
+    const startStage = Math.max(0, Math.min(stages.length - 1, S.anakWalkStage ?? 1));
+    const steps = stages[startStage]?.langkah || [];
+    if (!S.anakWalkStep || !steps.some((a) => a[1] === S.anakWalkStep)) S.anakWalkStep = steps[0]?.[1] || "2.1";
+    box.innerHTML = `<h3>Jejak pengolahan sinyal anak terpilih</h3>
+      <p>Data: <b>${esc(D.sid)}</b> · ${esc(D.alur.compare_samples.kondisi || "kondisi rekaman")}. Pilih tahap, lalu subtahap untuk melihat perubahan dari rekaman mentah ke hasil olahan.</p>
+      <div class="walk-stage-list">${stages.map((b,i)=>`<button class="btn btn-sm ${i===startStage?"btn-primary":"btn-soft"}" data-walk-stage="${i}">Tahap ${i+1} · ${esc(b.judul)}</button>`).join("")}</div>
+      <div class="alur-substeps walk-substeps">${steps.map(a=>`<button class="substep-chip ${a[1]===S.anakWalkStep?"active":""}" data-walk-step="${esc(a[1])}"><span>${esc(a[1])}</span>${esc(a[2])}</button>`).join("")}</div>
+      <div id="anak-live-compare"></div>`;
+    box.querySelectorAll("[data-walk-stage]").forEach(btn=>btn.addEventListener("click",()=>{S.anakWalkStage=Number(btn.dataset.walkStage);S.anakWalkStep=null;renderAnakWalkthrough(D);}));
+    box.querySelectorAll("[data-walk-step]").forEach(btn=>btn.addEventListener("click",()=>{S.anakWalkStep=btn.dataset.walkStep;renderAnakWalkthrough(D);}));
+    const ctrl=EEGAnim.mountRawVsProcessedComparison($("#anak-live-compare",box),{initialStep:S.anakWalkStep,samples:D.alur.compare_samples,sid:D.sid,dataLabel:`${D.sid} · ${D.alur.compare_samples.kondisi || "EEG"}`});
+    ctrl.setStep(S.anakWalkStep,false);
   }
 
   function drawAllSignals() {
@@ -2462,6 +2477,8 @@ Penurunan alfa oksipital (%) = (α_tutup − α_buka) / α_tutup × 100%  (&gt; 
       if (S.staticMode) {
         setStatus("Memuat hasil olahan contoh sub-NDARZT957CWG …", "busy");
         try {
+          const demoBundle = await fetch("./data/demo.json").then((r) => r.json());
+          S.alurDemoData = demoBundle.by_roi?.[S.meta.roi[0]] || null;
           const hasReal = (S.meta.state?.subjects || []).some((s) => s.sid === "sub-NDARZT957CWG");
           if (hasReal) {
             S.subjectData = await api(`./api/subject-view?roi=${encodeURIComponent(S.meta.roi[0])}`);

@@ -1080,7 +1080,7 @@
       "1.2":"Periksa apakah satu peserta memiliki tiga rekaman yang dipakai pada contoh ini.",
       "1.3":"Lihat asal rekaman EEG sebelum pembersihan. Sinyal yang tampil berasal dari dataset peserta ini.",
       "1.4":"Penanda events menentukan bagian waktu yang dipilih untuk tiap kondisi.",
-      "2.1":"Rekaman dipotong ke bagian kondisi berdasarkan penanda waktu.",
+      "2.1":opts.showTransitionCut ? "Simulasi RestingState: satu detik setelah instruksi ditandai sebagai transisi yang dibuang; panel kanan menunjukkan cuplikan setelahnya." : "Sampel raw ini diambil dari bagian kondisi terpilih setelah detik transisi awal dipotong berdasarkan penanda waktu.",
       "2.2":"Pemeriksaan artefak otot menandai jendela yang terkontaminasi.",
       "2.3":"Band-pass membatasi sinyal pada 1–40 Hz untuk analisis ini.",
       "2.4":"Kanal bermasalah diperiksa sebelum analisis; penanganannya dijelaskan pada kartu langkah.",
@@ -1105,7 +1105,7 @@
     container.innerHTML = `
       <div class="anim-box compare-live-box">
         <div class="anim-header">
-          <div class="anim-title">⚡ Perbandingan Sinyal EEG Bergerak: Mentah (Raw) vs Hasil Olahan <span class="anim-tag">${opts.samples ? "Data " + (opts.sid || "Aktif") : "Simulasi Real-time"}</span></div>
+          <div class="anim-title">⚡ Perbandingan Sinyal EEG Bergerak: Mentah (Raw) vs Hasil Olahan <span class="anim-tag">${opts.dataLabel || (opts.samples ? "Data " + (opts.sid || "Aktif") : "Simulasi Real-time")}</span></div>
           <div class="anim-controls">
             <button class="btn btn-sm btn-primary cmp-play">⏸ Jeda</button>
             <select class="select cmp-speed" style="padding:4px 8px;font-size:12px">
@@ -1185,42 +1185,49 @@
 
       // 1. Kiri: Sinyal EEG Benar-Benar Mentah (selalu bergerak)
       {
-        const { ctx, w, h } = setupCanvas(cvRaw, 185);
+        const { ctx, w, h } = setupCanvas(cvRaw, 280);
         ctx.clearRect(0, 0, w, h);
-        const padL = 36, padR = 10, padT = 22, padB = 20;
-        const gw = w - padL - padR, gh = h - padT - padB, midY = padT + gh / 2;
+        const padL = 48, padR = 14, padT = 30, padB = 26;
+        const gw = w - padL - padR, gh = h - padT - padB;
+        const cutStep = activeCode === "2.1" && opts.showTransitionCut === true;
+        const tStart = simTime;
+        const values = Array.from({length:nPts},(_,i)=>sampleAt(tStart+(i/(nPts-1))*winSec,"raw"));
+        const vmax = Math.max(10,...values.map(Math.abs))*1.18;
+        const yOf = v => padT + gh/2 - (v/vmax)*(gh/2);
 
         ctx.strokeStyle = "#F0F2F7"; ctx.lineWidth = 1;
         ctx.beginPath(); ctx.moveTo(padL, midY); ctx.lineTo(w - padR, midY); ctx.stroke();
 
         // Garis drift DC
         ctx.fillStyle = "#B86E00"; ctx.font = "600 10px Inter, sans-serif";
-        ctx.fillText("Ada drift <1Hz, 60Hz, kedipan & otot", padL, 14);
+        ctx.fillText(cutStep ? "Awal instruksi: transisi masih tercampur" : "Raw: drift, listrik, kedipan, dan otot masih ada", padL, 18);
+        ctx.fillStyle = "rgba(198,40,40,0.13)";
+        if (cutStep) ctx.fillRect(padL,padT,gw/winSec,gh);
         ctx.fillStyle = "#5B6472";
-        ctx.fillText("+75 µV", 2, padT + 10);
-        ctx.fillText("-75 µV", 2, padT + gh);
+        ctx.fillText(`+${vmax.toFixed(0)} µV`, 2, padT + 10);
+        ctx.fillText(`−${vmax.toFixed(0)} µV`, 2, padT + gh);
 
         ctx.strokeStyle = "#C62828"; ctx.lineWidth = 1.6;
         ctx.beginPath();
         for (let i = 0; i < nPts; i++) {
-          const tau = simTime + (i / nPts) * winSec;
-          const v = sampleAt(tau, "raw");
+          const v = values[i];
           const x = padL + (i / (nPts - 1)) * gw;
-          const y = midY - Math.max(-75, Math.min(75, v)) / 75 * (gh / 2);
+          const y = yOf(v);
           i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
         }
         ctx.stroke();
 
         ctx.fillStyle = "#5B6472"; ctx.font = "600 10px Inter, sans-serif";
-        ctx.fillText(`t = ${simTime.toFixed(1)} s → ${(simTime + winSec).toFixed(1)} s`, padL, h - 5);
+        if (cutStep) { ctx.fillStyle="#B42318"; ctx.fillText("1 detik pertama dibuang",padL+5,padT+17); }
+        ctx.fillText(`t = ${simTime.toFixed(1)} s → ${(simTime + winSec).toFixed(1)} s`, padL, h - 7);
       }
 
       // 2. Kanan: Sinyal Hasil Olahan sesuai tahap aktif
       {
-        const { ctx, w, h } = setupCanvas(cvProc, 185);
+        const { ctx, w, h } = setupCanvas(cvProc, 280);
         ctx.clearRect(0, 0, w, h);
-        const padL = 36, padR = 10, padT = 22, padB = 20;
-        const gw = w - padL - padR, gh = h - padT - padB, midY = padT + gh / 2;
+        const padL = 48, padR = 14, padT = 30, padB = 26;
+        const gw = w - padL - padR, gh = h - padT - padB;
 
 
 
@@ -1235,15 +1242,22 @@
         }
 
         // Waveform stages (1, 2.1 - 2.7)
+        const cutStep = activeCode === "2.1" && opts.showTransitionCut === true;
+        const kind = cutStep ? "raw" : activeCode.startsWith("1.") || activeCode === "2.2" ? "raw" : ["2.3","2.4","2.5"].includes(activeCode) ? "filt" : "clean";
+        const offset = cutStep ? 1 : 0;
+        const values = Array.from({length:nPts},(_,i)=>sampleAt(simTime+offset+(i/(nPts-1))*winSec,kind));
+        const vmax = Math.max(10,...values.map(Math.abs))*1.18;
+        const yOf = v => padT + gh/2 - (v/vmax)*(gh/2);
+        const midY=padT+gh/2;
         ctx.strokeStyle = "#F0F2F7"; ctx.lineWidth = 1;
         ctx.beginPath(); ctx.moveTo(padL, midY); ctx.lineTo(w - padR, midY); ctx.stroke();
 
         // Highlight regions per step
-        if (!smp && activeCode === "2.1") {
-          ctx.fillStyle = "rgba(198,40,40,0.14)";
-          ctx.fillRect(padL, padT, gw * 0.18, gh);
-          ctx.fillStyle = "#C62828"; ctx.font = "700 9.5px Inter, sans-serif";
-          ctx.fillText("1s buang", padL + 4, padT + 12);
+        if (cutStep) {
+          ctx.fillStyle = "rgba(30,142,90,0.10)";
+          ctx.fillRect(padL,padT,gw,gh);
+          ctx.fillStyle = "#1E8E5A"; ctx.font = "700 11px Inter, sans-serif";
+          ctx.fillText("Sinyal setelah melewati 1 detik transisi",padL,padT+17);
         }
         if (!smp && (activeCode === "2.2" || activeCode === "2.7")) {
           for (let i = 0; i < nPts; i += 6) {
@@ -1256,13 +1270,6 @@
             }
           }
         }
-
-        const kind =
-          activeCode.startsWith("1.") || activeCode === "2.1" || activeCode === "2.2"
-            ? "raw"
-            : activeCode === "2.3" || activeCode === "2.4" || activeCode === "2.5"
-            ? "filt"
-            : "clean";
 
         const color =
           kind === "raw" ? "#7C5CD6" : kind === "filt" ? "#2F7DE1" : "#1E8E5A";
@@ -1277,10 +1284,10 @@
         ctx.strokeStyle = color; ctx.lineWidth = 1.8;
         ctx.beginPath();
         for (let i = 0; i < nPts; i++) {
-          const tau = simTime + (i / nPts) * winSec;
+          const tau = simTime + offset + (i / nPts) * winSec;
           const v = sampleAt(tau, kind);
           const x = padL + (i / (nPts - 1)) * gw;
-          const y = midY - Math.max(-75, Math.min(75, v)) / 75 * (gh / 2);
+          const y = yOf(v);
           i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
         }
         ctx.stroke();
@@ -1310,9 +1317,9 @@
         }[activeCode];
         ctx.fillText(tagMsg || "", padL, 14);
         ctx.fillStyle = "#5B6472"; ctx.font = "600 10px Inter, sans-serif";
-        ctx.fillText("+75 µV", 2, padT + 10);
-        ctx.fillText("-75 µV", 2, padT + gh);
-        ctx.fillText(`t = ${simTime.toFixed(1)} s → ${(simTime + winSec).toFixed(1)} s`, padL, h - 5);
+        ctx.fillText(`+${vmax.toFixed(0)} µV`, 2, padT + 10);
+        ctx.fillText(`−${vmax.toFixed(0)} µV`, 2, padT + gh);
+        ctx.fillText(`t = ${(simTime+offset).toFixed(1)} s → ${(simTime + offset + winSec).toFixed(1)} s`, padL, h - 7);
       }
     });
 

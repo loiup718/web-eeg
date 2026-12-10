@@ -413,7 +413,7 @@ table.data-table tr.row-sig td { background: var(--ok-soft) !important; font-wei
 
 /* PIPELINE LIVE TRACKER (ANALISIS PER ANAK) */
 .pipeline-tracker {
-  display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px;
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px;
   margin: 12px 0;
 }
 .pipe-stage {
@@ -538,6 +538,11 @@ table.data-table tr.row-sig td { background: var(--ok-soft) !important; font-wei
 .substep-chip span{background:var(--acc-soft);color:var(--acc);padding:3px 6px;border-radius:6px;font-weight:800}
 .substep-chip.active{border-color:var(--acc);background:var(--acc-soft);box-shadow:0 2px 8px #3b4fc426}
 .step-readable{font-size:15px;line-height:1.7;color:#363e4d;margin:0 0 12px}
+.signal-walkthrough-card{margin:0 0 14px;padding:16px}
+.signal-walkthrough-card h3{margin:0 0 4px;color:var(--navy)}
+.signal-walkthrough-card p{margin:0 0 12px;color:var(--muted);font-size:13px;line-height:1.55}
+.walk-stage-list{display:flex;flex-wrap:wrap;gap:7px;margin-bottom:10px}
+.walk-substeps{margin-bottom:12px}
 @media(max-width:700px){.substep-chip{flex:1 1 100%;font-size:14px}.formula-box,.hit-box{overflow-wrap:anywhere}}
 
 .alur-layout{grid-template-columns:minmax(0,1fr)}.alur-diagram{display:none}
