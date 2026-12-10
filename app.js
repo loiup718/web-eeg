@@ -9,6 +9,7 @@
     alurTarget: null,
     alurRoi: null,
     alurMet: null,
+    alurKondisi: "EC",
     subjectData: null,
     groupData: null,
     sigWinStart: 0,
@@ -461,9 +462,14 @@
 
     const host = $("#page-alur");
     const alurData = S.staticMode && S.alurDemoData ? S.alurDemoData : S.subjectData;
+    const alurKondisi = ["EC", "VID", "TASK"].includes(S.alurKondisi) ? S.alurKondisi : "EC";
+    S.alurKondisi = alurKondisi;
+    const alurConditionLabels = { EC: "RestingState · mata tertutup", VID: "Menonton video · Despicable Me", TASK: "Tugas kognitif · Contrast Change Detection" };
+    const alurSamples = alurData?.alur?.compare_samples_by_condition?.[alurKondisi]
+      || (alurKondisi === "EC" ? alurData?.alur?.compare_samples : null);
     const subTag = S.staticMode
-      ? `Contoh pembelajaran: <b>Data simulasi · RestingState (mata tertutup)</b>`
-      : S.subjectData ? `Contoh anak: <b>${esc(S.subjectData.sid)}</b> · RestingState (mata tertutup)`
+      ? `Contoh pembelajaran: <b>Data simulasi</b> · Sinyal aktif: <b>${esc(alurConditionLabels[alurKondisi])}</b>`
+      : S.subjectData ? `Contoh anak: <b>${esc(S.subjectData.sid)}</b> · Sinyal aktif: <b>${esc(alurConditionLabels[alurKondisi])}</b>`
       : `Contoh anak: belum ada (buka <b>Analisis per Anak</b> atau tekan <b>Muat Data Simulasi Belajar</b>)`;
     const grpTag = S.groupData?.ok
       ? `Data kelompok: <b>${S.groupData.n} anak</b>`
@@ -477,6 +483,12 @@
             <div style="font-size:12.5px;color:var(--muted);margin-top:2px">${subTag} · ${grpTag}</div>
           </div>
           <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+            <label style="font-size:12px;font-weight:700;color:var(--muted)">Kondisi sinyal</label>
+            <select class="select" id="alur-kond-sel">
+              <option value="EC" ${alurKondisi === "EC" ? "selected" : ""}>RestingState · mata tertutup</option>
+              <option value="VID" ${alurKondisi === "VID" ? "selected" : ""}>Menonton video · Despicable Me</option>
+              <option value="TASK" ${alurKondisi === "TASK" ? "selected" : ""}>Tugas kognitif</option>
+            </select>
             <label style="font-size:12px;font-weight:700;color:var(--muted)">Daerah otak</label>
             <select class="select" id="alur-roi-sel">${M.roi.map((r) => `<option ${r === S.alurRoi ? "selected" : ""}>${esc(r)}</option>`).join("")}</select>
             <label style="font-size:12px;font-weight:700;color:var(--muted)">Ukuran (statistik)</label>
@@ -517,10 +529,10 @@
     const initCmpCode = S.alurTarget;
     alurCmpCtrl = EEGAnim.mountRawVsProcessedComparison($("#alur-live-compare", host), {
       initialStep: initCmpCode,
-      samples: alurData?.alur?.compare_samples || null,
+      samples: alurSamples || null,
       sid: alurData?.sid || null,
-      dataLabel: S.staticMode ? "Simulasi belajar · RestingState (mata tertutup)" : `${S.subjectData?.sid || "Data" } · RestingState`,
-      showTransitionCut: true,
+      dataLabel: `${S.staticMode ? "Simulasi belajar" : (alurData?.sid || "Data")} · ${alurConditionLabels[alurKondisi]}`,
+      cutMode: alurKondisi === "EC" ? "resting" : "events",
       onStep: (code) => {
         const ix = M.bagian.findIndex((stage) => stage.langkah.some((x) => x[1] === code));
         if (ix < 0) return;
@@ -595,6 +607,10 @@
     $("#alur-roi-sel", host)?.addEventListener("change", async (e) => {
       S.alurRoi = e.target.value;
       await refreshSubjectAndGroupForAlur();
+    });
+    $("#alur-kond-sel", host)?.addEventListener("change", (e) => {
+      S.alurKondisi = e.target.value;
+      renderAlur();
     });
     $("#alur-met-sel", host)?.addEventListener("change", async (e) => {
       S.alurMet = e.target.value;
@@ -975,7 +991,11 @@ Penurunan alfa oksipital (%) = (α_tutup − α_buka) / α_tutup × 100%  (&gt; 
         <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center">
           ${
             S.staticMode
-              ? `<span class="chip-status chip-ok">🌐 Mode Web Online (Pilih subjek acuan atau Simulasi)</span>`
+              ? `<span class="chip-status chip-ok">🌐 Mode contoh online</span>
+                 <label class="btn btn-soft" style="cursor:pointer">
+                   📂 Pilih Folder Dataset
+                   <input type="file" id="inp-folder-local" webkitdirectory directory multiple accept=".set,.tsv,.csv,.json" style="display:none" />
+                 </label>`
               : `<button class="btn btn-soft" id="btn-pick-folder">📂 Pilih Folder Data</button>
                  <input class="input" id="inp-folder" style="min-width:260px;flex:1" placeholder="Atau tempel path folder BIDS berisi *_eeg.set …" value="${esc(folder)}" />
                  <button class="btn btn-soft" id="btn-scan-folder">🔍 Scan</button>
@@ -986,6 +1006,7 @@ Penurunan alfa oksipital (%) = (α_tutup − α_buka) / α_tutup × 100%  (&gt; 
           }
           <button class="btn btn-soft" id="btn-demo-anak" style="background:#FFF4E0;color:#B86E00">✨ Muat Data Simulasi Belajar</button>
         </div>
+        ${S.staticMode ? `<div class="arti-box" id="folder-local-result">Situs online dapat menampilkan contoh yang tersedia. Memilih folder hanya membaca nama berkas di browser; pengolahan EEG mentah (.set) memerlukan aplikasi lokal dengan backend Python, jadi berkas tidak diunggah atau diproses di situs ini.</div>` : ""}
 
         <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:10px">
           <label style="font-size:12.5px;font-weight:700;color:var(--muted)">Anak:</label>
@@ -1136,6 +1157,7 @@ Penurunan alfa oksipital (%) = (α_tutup − α_buka) / α_tutup × 100%  (&gt; 
     });
 
     $("#inp-upload-sub-files", host)?.addEventListener("change", (e) => uploadSubjectFilesFromInput(e.target.files));
+    $("#inp-folder-local", host)?.addEventListener("change", (e) => describeStaticFolderSelection(e.target.files));
     $("#sel-anak", host)?.addEventListener("change", (e) => updateTaskSelectorsForSubject(e.target.value));
     $("#btn-demo-anak", host)?.addEventListener("click", loadDemoSubject);
     $("#sel-anak-roi", host)?.addEventListener("change", async (e) => {
@@ -1223,6 +1245,22 @@ Penurunan alfa oksipital (%) = (α_tutup − α_buka) / α_tutup × 100%  (&gt; 
     } catch (e) {
       setStatus("Gagal mengunggah file: " + e.message, "err");
     }
+  }
+
+  function describeStaticFolderSelection(fileList) {
+    const files = Array.from(fileList || []);
+    const sets = files.filter((f) => /\.set$/i.test(f.name));
+    const events = files.filter((f) => /_events\.tsv$/i.test(f.name));
+    const names = files.map((f) => f.webkitRelativePath || f.name);
+    const peek = names.slice(0, 6).map((n) => `<li><code>${esc(n)}</code></li>`).join("");
+    const box = $("#folder-local-result");
+    if (!box) return;
+    box.innerHTML = files.length
+      ? `<b>Folder terbaca di browser:</b> ${files.length} berkas, termasuk ${sets.length} EEG .set dan ${events.length} penanda _events.tsv.
+         <ul style="margin:6px 0">${peek}</ul>
+         <b>Belum diproses:</b> situs GitHub Pages tidak memiliki backend Python, jadi berkas tetap di komputer Anda. Untuk mengolahnya, buka aplikasi lokal melalui file .bat pada komputer yang menyimpan dataset.`
+      : "Situs online dapat menampilkan contoh yang tersedia. Memilih folder hanya membaca nama berkas di browser; pengolahan EEG mentah (.set) memerlukan aplikasi lokal dengan backend Python, jadi berkas tidak diunggah atau diproses di situs ini.";
+    if (files.length) setStatus(`Folder terpilih (${sets.length} EEG .set). Pengolahan memerlukan aplikasi lokal .bat.`, "warn");
   }
 
   async function loadDemoSubject() {

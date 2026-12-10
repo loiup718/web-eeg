@@ -1080,7 +1080,7 @@
       "1.2":"Periksa apakah satu peserta memiliki tiga rekaman yang dipakai pada contoh ini.",
       "1.3":"Lihat asal rekaman EEG sebelum pembersihan. Sinyal yang tampil berasal dari dataset peserta ini.",
       "1.4":"Penanda events menentukan bagian waktu yang dipilih untuk tiap kondisi.",
-      "2.1":opts.showTransitionCut ? "Simulasi RestingState: satu detik setelah instruksi ditandai sebagai transisi yang dibuang; panel kanan menunjukkan cuplikan setelahnya." : "Sampel raw ini diambil dari bagian kondisi terpilih setelah detik transisi awal dipotong berdasarkan penanda waktu.",
+      "2.1":opts.cutMode === "resting" ? "RestingState: bagian setelah instruksi dibagi menjadi segmen; satu detik transisi pertama dibuang. Garis vertikal menunjukkan batas potongan pada sinyal." : "Sinyal video/tugas dipilih berdasarkan penanda events; garis vertikal menunjukkan awal dan akhir segmen yang dipakai.",
       "2.2":"Pemeriksaan artefak otot menandai jendela yang terkontaminasi.",
       "2.3":"Band-pass membatasi sinyal pada 1–40 Hz untuk analisis ini.",
       "2.4":"Kanal bermasalah diperiksa sebelum analisis; penanganannya dijelaskan pada kartu langkah.",
@@ -1139,6 +1139,7 @@
     function setStep(code, notify = true) {
       const normalized = stepsList.find((s) => s.code === code) ? code : "2.3";
       activeCode = normalized;
+      if (activeCode === "2.1" && opts.cutMode === "resting" && smp?.cut_preview?.length) simTime = 0;
       const found = stepsList.find((s) => s.code === activeCode);
       procHead.textContent = `🟢 Hasil Olahan · ${found ? found.label : activeCode}`;
       capEl.textContent = descriptions[activeCode] || "";
@@ -1153,11 +1154,12 @@
 
     // Sintesis / sampling deterministik sinyal mentah & olahan pada waktu kontinu tau (detik)
     const smp = opts.samples;
-    function sampleAt(tau, kind) {
-      const len = smp?.raw?.length || 0;
+    function sampleAt(tau, kind, useCutPreview = false) {
+      const series = useCutPreview && kind === "raw" && smp?.cut_preview?.length ? smp.cut_preview : smp?.raw;
+      const len = series?.length || 0;
       if (len > 200) {
         const idx = ((Math.floor(tau * smp.fs) % len) + len) % len;
-        if (kind === "raw") return (smp.raw_with_dc || smp.raw)[idx];
+        if (kind === "raw") return useCutPreview && smp.cut_preview?.length ? smp.cut_preview[idx] : (smp.raw_with_dc || smp.raw)[idx];
         if (kind === "filt") return smp.filt[idx];
         if (kind === "pre_ica") return smp.pre_ica[idx];
         return smp.clean[idx];
@@ -1178,10 +1180,13 @@
       const now = performance.now();
       const dt = Math.min(0.05, (now - lastTs) / 1000);
       lastTs = now;
-      if (!paused) simTime += dt * speed;
-
       const winSec = 4.0;
       const nPts = 240;
+      if (!paused) {
+        const duration = smp?.fs && smp?.raw?.length ? smp.raw.length / smp.fs : 60;
+        if (activeCode === "2.1" && opts.cutMode === "resting" && smp?.cut_preview?.length) simTime = 0;
+        else simTime = (simTime + dt * speed) % Math.max(0.1, duration - winSec);
+      }
 
       // 1. Kiri: Sinyal EEG Benar-Benar Mentah (selalu bergerak)
       {
@@ -1189,13 +1194,14 @@
         ctx.clearRect(0, 0, w, h);
         const padL = 48, padR = 14, padT = 30, padB = 26;
         const gw = w - padL - padR, gh = h - padT - padB;
-        const cutStep = activeCode === "2.1" && opts.showTransitionCut === true;
+        const cutStep = activeCode === "2.1" && opts.cutMode === "resting" && !!smp?.cut_preview?.length;
         const tStart = simTime;
-        const values = Array.from({length:nPts},(_,i)=>sampleAt(tStart+(i/(nPts-1))*winSec,"raw"));
+        const values = Array.from({length:nPts},(_,i)=>sampleAt(tStart+(i/(nPts-1))*winSec,"raw",cutStep));
         const vmax = Math.max(10,...values.map(Math.abs))*1.18;
         const yOf = v => padT + gh/2 - (v/vmax)*(gh/2);
 
         ctx.strokeStyle = "#F0F2F7"; ctx.lineWidth = 1;
+        const midY = padT + gh / 2;
         ctx.beginPath(); ctx.moveTo(padL, midY); ctx.lineTo(w - padR, midY); ctx.stroke();
 
         // Garis drift DC
@@ -1218,7 +1224,12 @@
         ctx.stroke();
 
         ctx.fillStyle = "#5B6472"; ctx.font = "600 10px Inter, sans-serif";
-        if (cutStep) { ctx.fillStyle="#B42318"; ctx.fillText("1 detik pertama dibuang",padL+5,padT+17); }
+        if (cutStep) {
+          const xb = padL + gw / winSec;
+          ctx.strokeStyle="#B42318"; ctx.setLineDash([5,4]); ctx.lineWidth=1.5;
+          ctx.beginPath(); ctx.moveTo(xb,padT); ctx.lineTo(xb,padT+gh); ctx.stroke(); ctx.setLineDash([]);
+          ctx.fillStyle="#B42318"; ctx.fillText("transisi 1 s dibuang",padL+5,padT+17);
+        }
         ctx.fillText(`t = ${simTime.toFixed(1)} s → ${(simTime + winSec).toFixed(1)} s`, padL, h - 7);
       }
 
@@ -1242,10 +1253,10 @@
         }
 
         // Waveform stages (1, 2.1 - 2.7)
-        const cutStep = activeCode === "2.1" && opts.showTransitionCut === true;
-        const kind = cutStep ? "raw" : activeCode.startsWith("1.") || activeCode === "2.2" ? "raw" : ["2.3","2.4","2.5"].includes(activeCode) ? "filt" : "clean";
-        const offset = cutStep ? 1 : 0;
-        const values = Array.from({length:nPts},(_,i)=>sampleAt(simTime+offset+(i/(nPts-1))*winSec,kind));
+        const cutStep = activeCode === "2.1" && opts.cutMode === "resting" && !!smp?.cut_preview?.length;
+        const kind = activeCode.startsWith("1.") || activeCode === "2.1" || activeCode === "2.2" ? "raw" : ["2.3","2.4","2.5"].includes(activeCode) ? "filt" : "clean";
+        const offset = 0;
+        const values = Array.from({length:nPts},(_,i)=>sampleAt(simTime+offset+(i/(nPts-1))*winSec,kind,cutStep));
         const vmax = Math.max(10,...values.map(Math.abs))*1.18;
         const yOf = v => padT + gh/2 - (v/vmax)*(gh/2);
         const midY=padT+gh/2;
@@ -1253,11 +1264,17 @@
         ctx.beginPath(); ctx.moveTo(padL, midY); ctx.lineTo(w - padR, midY); ctx.stroke();
 
         // Highlight regions per step
-        if (cutStep) {
-          ctx.fillStyle = "rgba(30,142,90,0.10)";
-          ctx.fillRect(padL,padT,gw,gh);
-          ctx.fillStyle = "#1E8E5A"; ctx.font = "700 11px Inter, sans-serif";
-          ctx.fillText("Sinyal setelah melewati 1 detik transisi",padL,padT+17);
+        if (activeCode === "2.1" && opts.samples) {
+          ctx.fillStyle = cutStep ? "rgba(198,40,40,0.12)" : "rgba(30,142,90,0.10)";
+          ctx.fillRect(padL,padT,cutStep ? gw/winSec : gw,gh);
+          if (cutStep) { ctx.fillStyle = "rgba(30,142,90,0.08)"; ctx.fillRect(padL+gw/winSec,padT,gw-gw/winSec,gh); }
+          ctx.fillStyle = cutStep ? "#B42318" : "#1E8E5A"; ctx.font = "700 10px Inter, sans-serif";
+          ctx.fillText(cutStep ? "0–1 s: transisi dibuang" : "Rentang segmen terpilih dari events",padL+4,padT+16);
+          ctx.strokeStyle = cutStep ? "#B42318" : "#1E8E5A"; ctx.setLineDash([5,4]); ctx.lineWidth=1.4;
+          ctx.beginPath();
+          if (cutStep) { const xb=padL+gw/winSec; ctx.moveTo(xb,padT); ctx.lineTo(xb,padT+gh); }
+          else { ctx.moveTo(padL,padT); ctx.lineTo(padL,padT+gh); ctx.moveTo(padL+gw,padT); ctx.lineTo(padL+gw,padT+gh); }
+          ctx.stroke(); ctx.setLineDash([]);
         }
         if (!smp && (activeCode === "2.2" || activeCode === "2.7")) {
           for (let i = 0; i < nPts; i += 6) {
@@ -1283,12 +1300,14 @@
 
         ctx.strokeStyle = color; ctx.lineWidth = 1.8;
         ctx.beginPath();
+        let hasPoint = false;
         for (let i = 0; i < nPts; i++) {
+          if (cutStep && i < Math.ceil(nPts / winSec)) continue;
           const tau = simTime + offset + (i / nPts) * winSec;
-          const v = sampleAt(tau, kind);
+          const v = sampleAt(tau, kind, cutStep);
           const x = padL + (i / (nPts - 1)) * gw;
           const y = yOf(v);
-          i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+          if (!hasPoint) { ctx.moveTo(x, y); hasPoint = true; } else ctx.lineTo(x, y);
         }
         ctx.stroke();
 
@@ -1299,7 +1318,7 @@
             const tau = simTime + (i / nPts) * winSec;
             const v = sampleAt(tau, kind);
             const x = padL + (i / (nPts - 1)) * gw;
-            const y = midY - Math.max(-75, Math.min(75, v)) / 75 * (gh / 2);
+            const y = yOf(v);
             ctx.beginPath(); ctx.arc(x, y, 2.5, 0, Math.PI * 2); ctx.fill();
           }
         }
@@ -1307,7 +1326,7 @@
         ctx.fillStyle = "#1E8E5A"; ctx.font = "700 10px Inter, sans-serif";
         const tagMsg = {
           "1": "Penanda waktu (events) siap dipotong",
-          "2.1": "Blok terpotong · 1 detik awal dibuang",
+          "2.1": cutStep ? "Segmen RestingState · detik transisi dibuang" : "Segmen terpilih dari penanda events",
           "2.2": "Area otot 65–115 Hz ditandai",
           "2.3": "Drift <1 Hz & 60 Hz hilang ✓",
           "2.4": "Kanal datar diinterpolasi dari tetangga ✓",
