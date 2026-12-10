@@ -173,7 +173,7 @@
     if (page === "alur") renderAlur();
     if (page === "lab") renderLab();
     if (page === "anak" && S.subjectData) renderSubjectCharts();
-    if (page === "grup" && S.groupData) renderGroupCharts();
+    if (page === "grup") { if (S.groupData?.ok) renderGroupCharts(); else loadSimGroup(); }
   }
 
   // ==================== PAGE 1: BERANDA ====================
@@ -461,18 +461,12 @@
     if (!S.alurMet) S.alurMet = M.ukuran_grup[0];
 
     const host = $("#page-alur");
-    const alurData = S.staticMode && S.alurDemoData ? S.alurDemoData : S.subjectData;
+    const alurData = S.alurDemoData || S.subjectData;
     const alurKondisi = ["EC", "VID", "TASK"].includes(S.alurKondisi) ? S.alurKondisi : "EC";
     S.alurKondisi = alurKondisi;
-    const alurConditionLabels = { EC: "RestingState · mata tertutup", VID: "Menonton video · Despicable Me", TASK: "Tugas kognitif · Contrast Change Detection" };
-    const alurSamples = alurData?.alur?.compare_samples_by_condition?.[alurKondisi]
-      || (alurKondisi === "EC" ? alurData?.alur?.compare_samples : null);
-    const subTag = S.staticMode
-      ? `Contoh pembelajaran: <b>Data simulasi</b> · Sinyal aktif: <b>${esc(alurConditionLabels[alurKondisi])}</b>`
-      : S.subjectData ? `Contoh anak: <b>${esc(S.subjectData.sid)}</b> · Sinyal aktif: <b>${esc(alurConditionLabels[alurKondisi])}</b>`
-      : `Contoh anak: belum ada (buka <b>Analisis per Anak</b> atau tekan <b>Muat Data Simulasi Belajar</b>)`;
+    const subTag = `Memakai <b>data simulasi belajar</b>`;
     const grpTag = S.groupData?.ok
-      ? `Data kelompok: <b>${S.groupData.n} anak</b>`
+      ? `Data kelompok: <b>${S.groupData.n} anak${isSimGroup(S.groupData) ? " (simulasi)" : ""}</b>`
       : `Data kelompok: belum ada (buka <b>Hasil Kelompok</b>)`;
 
     host.innerHTML = `
@@ -483,12 +477,6 @@
             <div style="font-size:12.5px;color:var(--muted);margin-top:2px">${subTag} · ${grpTag}</div>
           </div>
           <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
-            <label style="font-size:12px;font-weight:700;color:var(--muted)">Kondisi sinyal</label>
-            <select class="select" id="alur-kond-sel">
-              <option value="EC" ${alurKondisi === "EC" ? "selected" : ""}>RestingState · mata tertutup</option>
-              <option value="VID" ${alurKondisi === "VID" ? "selected" : ""}>Menonton video · Despicable Me</option>
-              <option value="TASK" ${alurKondisi === "TASK" ? "selected" : ""}>Tugas kognitif</option>
-            </select>
             <label style="font-size:12px;font-weight:700;color:var(--muted)">Daerah otak</label>
             <select class="select" id="alur-roi-sel">${M.roi.map((r) => `<option ${r === S.alurRoi ? "selected" : ""}>${esc(r)}</option>`).join("")}</select>
             <label style="font-size:12px;font-weight:700;color:var(--muted)">Ukuran (statistik)</label>
@@ -524,22 +512,12 @@
       </div>
     `;
 
-    // Mount moving Raw vs Processed signal comparison
     if (!S.alurTarget || !M.bagian[S.alurStage].langkah.some((x) => x[1] === S.alurTarget)) S.alurTarget = M.bagian[S.alurStage].langkah[0][1];
-    const initCmpCode = S.alurTarget;
-    alurCmpCtrl = EEGAnim.mountRawVsProcessedComparison($("#alur-live-compare", host), {
-      initialStep: initCmpCode,
-      samples: alurSamples || null,
-      sid: alurData?.sid || null,
-      dataLabel: `${S.staticMode ? "Simulasi belajar" : (alurData?.sid || "Data")} · ${alurConditionLabels[alurKondisi]}`,
-      cutMode: alurKondisi === "EC" ? "resting" : "events",
-      onStep: (code) => {
-        const ix = M.bagian.findIndex((stage) => stage.langkah.some((x) => x[1] === code));
-        if (ix < 0) return;
-        S.alurStage = ix; S.alurTarget = code;
-        renderAlurSubsteps(); renderAlurStageDetail(); updateAlurActiveNodes();
-      },
-    });
+    alurCmpCtrl = alurData ? EEGProses.mount($("#alur-live-compare", host), {
+      payload: alurData, mode: "alur", step: S.alurTarget, cond: S.alurKondisi,
+      onCond: (k) => { S.alurKondisi = k; },
+    }) : null;
+    $("#alur-live-compare", host).classList.toggle("hidden", S.alurTarget.startsWith("4."));
 
     // Subtahap dipilih dari selector di atas animasi; penjelasan lengkap tampil di bawah.
     const diag = $("#alur-diagram", host);
@@ -580,10 +558,8 @@
       renderAlurStageDetail();
       renderAlurSubsteps();
       updateAlurActiveNodes();
-      if (alurCmpCtrl) {
-        const cmpCode = S.alurTarget;
-        alurCmpCtrl.setStep(cmpCode, false);
-      }
+      $("#alur-live-compare", host).classList.toggle("hidden", S.alurTarget.startsWith("4."));
+      if (alurCmpCtrl && !S.alurTarget.startsWith("4.")) alurCmpCtrl.setStep(S.alurTarget, false);
     }
 
     $$("#alur-hflow .hflow-box", host).forEach((btn) => {
@@ -608,10 +584,6 @@
       S.alurRoi = e.target.value;
       await refreshSubjectAndGroupForAlur();
     });
-    $("#alur-kond-sel", host)?.addEventListener("change", (e) => {
-      S.alurKondisi = e.target.value;
-      renderAlur();
-    });
     $("#alur-met-sel", host)?.addEventListener("change", async (e) => {
       S.alurMet = e.target.value;
       await refreshSubjectAndGroupForAlur();
@@ -629,7 +601,7 @@
 
   async function refreshSubjectAndGroupForAlur() {
     try {
-      if (S.subjectData) {
+      if (S.subjectData && !S.subjectData.uploaded) {
         const res = await api(`/api/subject-view?roi=${encodeURIComponent(S.alurRoi)}`);
         if (res.ok) S.subjectData = res;
       }
@@ -650,7 +622,7 @@
     const det = $("#alur-detail");
     if (!det) return;
     const ls = b.langkah;
-    const sd = S.staticMode && S.alurDemoData ? S.alurDemoData : S.subjectData;
+    const sd = S.alurDemoData || S.subjectData;
     const gd = S.groupData?.ok && S.groupData?.stat_ready !== false ? S.groupData : null;
     const stepsMap = sd?.alur?.steps || {};
 
@@ -910,6 +882,13 @@ Penurunan alfa oksipital (%) = (α_tutup − α_buka) / α_tutup × 100%  (&gt; 
     `;
 
     det.innerHTML = html;
+    // Rumus & contoh hitung dalam format kartu
+    const stepCard = $(".alur-step-card", det);
+    if (stepCard && EEGRumus.has(S.alurTarget)) {
+      $$(".formula-box", stepCard).forEach((el) => el.remove());
+      if (!S.alurTarget.startsWith("4.")) $$(":scope > .hit-box", stepCard).forEach((el) => el.remove());
+      $(".step-readable", stepCard).insertAdjacentHTML("afterend", EEGRumus.card(S.alurTarget, gd));
+    }
     bindGlossary(det);
     if (b.kode === "input" && $("#ds-btn-scan", det)) bindDatasetSectionEvents(det);
 
@@ -923,10 +902,6 @@ Penurunan alfa oksipital (%) = (α_tutup − α_buka) / α_tutup × 100%  (&gt; 
     // Mount animations & charts for current stage
     mountAlurVisuals(b.kode, det, sd, gd);
 
-    if (S.alurTarget) {
-      const targetEl = $("#alur-card-" + S.alurTarget.replace(".", "-"), det);
-      if (targetEl) targetEl.scrollIntoView({ behavior: "smooth", block: "start" });
-    }
   }
 
   function mountAlurVisuals(kode, det, sd, gd) {
@@ -994,7 +969,11 @@ Penurunan alfa oksipital (%) = (α_tutup − α_buka) / α_tutup × 100%  (&gt; 
               ? `<span class="chip-status chip-ok">🌐 Mode contoh online</span>
                  <label class="btn btn-soft" style="cursor:pointer">
                    📂 Pilih Folder Dataset
-                   <input type="file" id="inp-folder-local" webkitdirectory directory multiple accept=".set,.tsv,.csv,.json" style="display:none" />
+                   <input type="file" id="inp-folder-local" webkitdirectory directory multiple style="display:none" />
+                 </label>
+                 <label class="btn btn-soft" style="cursor:pointer">
+                   📄 Pilih Berkas (untuk HP/tablet)
+                   <input type="file" id="inp-files-local" multiple style="display:none" />
                  </label>`
               : `<button class="btn btn-soft" id="btn-pick-folder">📂 Pilih Folder Data</button>
                  <input class="input" id="inp-folder" style="min-width:260px;flex:1" placeholder="Atau tempel path folder BIDS berisi *_eeg.set …" value="${esc(folder)}" />
@@ -1006,7 +985,7 @@ Penurunan alfa oksipital (%) = (α_tutup − α_buka) / α_tutup × 100%  (&gt; 
           }
           <button class="btn btn-soft" id="btn-demo-anak" style="background:#FFF4E0;color:#B86E00">✨ Muat Data Simulasi Belajar</button>
         </div>
-        ${S.staticMode ? `<div class="arti-box" id="folder-local-result">Situs online dapat menampilkan contoh yang tersedia. Memilih folder hanya membaca nama berkas di browser; pengolahan EEG mentah (.set) memerlukan aplikasi lokal dengan backend Python, jadi berkas tidak diunggah atau diproses di situs ini.</div>` : ""}
+        ${S.staticMode ? `<div class="arti-box" id="folder-local-result">Pilih folder satu anak, atau pilih sekaligus 3 berkas <b>.set</b> (RestingState, video, tugas) beserta <b>_events.tsv</b>-nya. Diproses di browser, tidak dikirim ke mana pun. Berkas besar lebih lancar di laptop. Folder berisi hasil .xlsx/.csv juga bisa.</div>` : ""}
 
         <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:10px">
           <label style="font-size:12.5px;font-weight:700;color:var(--muted)">Anak:</label>
@@ -1028,7 +1007,7 @@ Penurunan alfa oksipital (%) = (α_tutup − α_buka) / α_tutup × 100%  (&gt; 
             ["Processing", "Ekstrak fitur EEG"],
             ["Statistik", "Ringkas dan bandingkan"],
           ]
-            .map(([nm, sub], i) => `<div class="pipe-stage" data-stage="${i}"><div class="ps-num">Tahap ${i + 1} · ${nm}</div><div>${sub}</div></div>`)
+            .map(([nm, sub], i) => `<button type="button" class="pipe-stage" data-stage="${i}"><div class="ps-num">Tahap ${i + 1} · ${nm}</div><div>${sub}</div></button>`)
             .join("")}
         </div>
         <div style="display:flex;align-items:center;gap:12px">
@@ -1049,7 +1028,9 @@ Penurunan alfa oksipital (%) = (α_tutup − α_buka) / α_tutup × 100%  (&gt; 
             Belum ada data anak. Pilih folder data atau tekan <b>✨ Muat Data Simulasi Belajar</b>.
           </div>
           <div id="sinyal-body" class="hidden">
-            <div class="card signal-walkthrough-card" id="anak-walkthrough"></div>
+            <div id="anak-substeps" class="alur-substeps" style="margin-bottom:10px"></div>
+            <div id="anak-live-compare"></div>
+            <h3 class="card-title" style="margin:18px 0 6px">Hasil akhir: sinyal bersih keempat kondisi</h3>
             <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px">
               <div style="font-size:12.5px;color:var(--muted)" id="sinyal-suptitle"></div>
               <div style="display:flex;gap:8px;align-items:center">
@@ -1124,6 +1105,11 @@ Penurunan alfa oksipital (%) = (α_tutup − α_buka) / α_tutup × 100%  (&gt; 
 
     bindGlossary(host);
     populateSubjectDropdown(subjects);
+    $$("#anak-pipeline .pipe-stage", host).forEach((el) => el.addEventListener("click", () => {
+      if (!S.subjectData) return setStatus("Muat data dulu.", "warn");
+      $('#anak-tabs [data-tab="sinyal"]', host).click();
+      anakCtrl?.setStep(["raw", "2.1", "3.1", "4.0"][Number(el.dataset.stage)], true);
+    }));
 
     // Tabs
     $$("#anak-tabs .tab-btn", host).forEach((btn) => {
@@ -1157,17 +1143,19 @@ Penurunan alfa oksipital (%) = (α_tutup − α_buka) / α_tutup × 100%  (&gt; 
     });
 
     $("#inp-upload-sub-files", host)?.addEventListener("change", (e) => uploadSubjectFilesFromInput(e.target.files));
-    $("#inp-folder-local", host)?.addEventListener("change", (e) => describeStaticFolderSelection(e.target.files));
+    $$("#inp-folder-local, #inp-files-local", host).forEach((el) => el.addEventListener("change", async (e) => { await processLocalFolder(e.target.files); e.target.value = ""; }));
     $("#sel-anak", host)?.addEventListener("change", (e) => updateTaskSelectorsForSubject(e.target.value));
     $("#btn-demo-anak", host)?.addEventListener("click", loadDemoSubject);
     $("#sel-anak-roi", host)?.addEventListener("change", async (e) => {
       if (!S.subjectData) return;
+      if (S.subjectData.uploaded) { S.subjectData = S.uploaded[e.target.value]; renderSubjectCharts(); return; }
       const r = await api(`/api/subject-view?roi=${encodeURIComponent(e.target.value)}`);
       if (r.ok) { S.subjectData = r; renderSubjectCharts(); }
     });
 
     $("#btn-proses-anak", host)?.addEventListener("click", async () => {
       const sid = $("#sel-anak", host).value;
+      if (S.subjectData?.uploaded && sid === S.subjectData.sid) return setStatus("Data dari folder sudah diproses.", "ok");
       if (!sid) return setStatus("Pilih folder & anak terlebih dahulu, atau gunakan Muat Data Simulasi.", "warn");
       const video = $("#sel-anak-vid", host)?.value || M.video_default;
       const tugas = $("#sel-anak-task", host)?.value || M.tugas_default;
@@ -1247,20 +1235,36 @@ Penurunan alfa oksipital (%) = (α_tutup − α_buka) / α_tutup × 100%  (&gt; 
     }
   }
 
-  function describeStaticFolderSelection(fileList) {
+  async function processLocalFolder(fileList) {
     const files = Array.from(fileList || []);
-    const sets = files.filter((f) => /\.set$/i.test(f.name));
-    const events = files.filter((f) => /_events\.tsv$/i.test(f.name));
-    const names = files.map((f) => f.webkitRelativePath || f.name);
-    const peek = names.slice(0, 6).map((n) => `<li><code>${esc(n)}</code></li>`).join("");
+    if (!files.length) return;
     const box = $("#folder-local-result");
-    if (!box) return;
-    box.innerHTML = files.length
-      ? `<b>Folder terbaca di browser:</b> ${files.length} berkas, termasuk ${sets.length} EEG .set dan ${events.length} penanda _events.tsv.
-         <ul style="margin:6px 0">${peek}</ul>
-         <b>Belum diproses:</b> situs GitHub Pages tidak memiliki backend Python, jadi berkas tetap di komputer Anda. Untuk mengolahnya, buka aplikasi lokal melalui file .bat pada komputer yang menyimpan dataset.`
-      : "Situs online dapat menampilkan contoh yang tersedia. Memilih folder hanya membaca nama berkas di browser; pengolahan EEG mentah (.set) memerlukan aplikasi lokal dengan backend Python, jadi berkas tidak diunggah atau diproses di situs ini.";
-    if (files.length) setStatus(`Folder terpilih (${sets.length} EEG .set). Pengolahan memerlukan aplikasi lokal .bat.`, "warn");
+    const say = (t, pct) => {
+      $("#anak-progress-txt").textContent = t;
+      if (pct !== undefined) $("#anak-pb").style.width = pct + "%";
+      setStatus(t, "busy");
+    };
+    try {
+      const res = await EEGUpload.processFolder(files, say, $("#sel-anak-roi")?.value || S.meta.roi[0]);
+      if (res.group) {
+        await api("/api/upload-group", { method: "POST", body: JSON.stringify({ files: res.group }) });
+        await refreshGroupStats();
+        openPage("grup");
+        return setStatus("File hasil kelompok dari folder dimuat.", "ok");
+      }
+      S.subjectData = res.payload;
+      S.uploaded = res.byRoi;
+      updateSidebarState();
+      $("#sel-anak").innerHTML = `<option value="${esc(res.payload.sid)}">${esc(res.payload.sid)} (dari folder)</option>`;
+      box.innerHTML = res.notes.map((n) => `<div>${esc(n)}</div>`).join("");
+      renderSubjectCharts();
+      say(`Selesai memproses ${res.payload.sid} di browser.`, 100);
+      setStatus(`${res.payload.sid} selesai diproses.`, "ok");
+    } catch (e) {
+      box.textContent = e.message;
+      setStatus(e.message, "err");
+      $("#anak-pb").style.width = "0%";
+    }
   }
 
   async function loadDemoSubject() {
@@ -1365,22 +1369,28 @@ Penurunan alfa oksipital (%) = (α_tutup − α_buka) / α_tutup × 100%  (&gt; 
     renderAnakWalkthrough(D);
   }
 
+  let anakCtrl = null;
+  let anakFor = null;
+  const ANAK_STAGES = [["raw"], ["2.1", "2.2", "2.3", "2.4", "2.5", "2.6", "2.7"], ["3.1", "3.3"], ["4.0"]];
+  const ANAK_LABEL = { raw: "Sinyal mentah", "2.1": "Potong", "2.2": "Otot", "2.3": "Filter", "2.4": "Kanal", "2.5": "Referensi", "2.6": "ICA", "2.7": "Jendela", "3.1": "Spektrum", "3.3": "Daya pita & TBR", "4.0": "Ringkasan 4 kondisi" };
+
+  function markAnakStep(code) {
+    S.anakWalkStep = code;
+    const si = ANAK_STAGES.findIndex((x) => x.includes(code));
+    $$("#anak-pipeline .pipe-stage").forEach((el, i) => { el.classList.toggle("active", i === si); el.classList.toggle("done", i < si); });
+    const box = $("#anak-substeps");
+    box.innerHTML = ANAK_STAGES[si].map((c) => `<button class="substep-chip ${c === code ? "active" : ""}" data-c="${c}">${ANAK_LABEL[c]}</button>`).join("");
+    $$("[data-c]", box).forEach((b) => b.addEventListener("click", () => anakCtrl.setStep(b.dataset.c, true)));
+  }
+
   function renderAnakWalkthrough(D) {
-    const box = $("#anak-walkthrough");
-    const stages = S.meta.bagian || [];
-    if (!box || !D?.alur?.compare_samples) return;
-    const startStage = Math.max(0, Math.min(stages.length - 1, S.anakWalkStage ?? 1));
-    const steps = stages[startStage]?.langkah || [];
-    if (!S.anakWalkStep || !steps.some((a) => a[1] === S.anakWalkStep)) S.anakWalkStep = steps[0]?.[1] || "2.1";
-    box.innerHTML = `<h3>Jejak pengolahan sinyal anak terpilih</h3>
-      <p>Data: <b>${esc(D.sid)}</b> · ${esc(D.alur.compare_samples.kondisi || "kondisi rekaman")}. Pilih tahap, lalu subtahap untuk melihat perubahan dari rekaman mentah ke hasil olahan.</p>
-      <div class="walk-stage-list">${stages.map((b,i)=>`<button class="btn btn-sm ${i===startStage?"btn-primary":"btn-soft"}" data-walk-stage="${i}">Tahap ${i+1} · ${esc(b.judul)}</button>`).join("")}</div>
-      <div class="alur-substeps walk-substeps">${steps.map(a=>`<button class="substep-chip ${a[1]===S.anakWalkStep?"active":""}" data-walk-step="${esc(a[1])}"><span>${esc(a[1])}</span>${esc(a[2])}</button>`).join("")}</div>
-      <div id="anak-live-compare"></div>`;
-    box.querySelectorAll("[data-walk-stage]").forEach(btn=>btn.addEventListener("click",()=>{S.anakWalkStage=Number(btn.dataset.walkStage);S.anakWalkStep=null;renderAnakWalkthrough(D);}));
-    box.querySelectorAll("[data-walk-step]").forEach(btn=>btn.addEventListener("click",()=>{S.anakWalkStep=btn.dataset.walkStep;renderAnakWalkthrough(D);}));
-    const ctrl=EEGAnim.mountRawVsProcessedComparison($("#anak-live-compare",box),{initialStep:S.anakWalkStep,samples:D.alur.compare_samples,sid:D.sid,dataLabel:`${D.sid} · ${D.alur.compare_samples.kondisi || "EEG"}`});
-    ctrl.setStep(S.anakWalkStep,false);
+    const box = $("#anak-live-compare");
+    if (!box || !D?.alur) return;
+    if (anakFor !== D || !box.firstChild) {
+      anakFor = D;
+      anakCtrl = EEGProses.mount(box, { payload: D, mode: "anak", step: "raw", onStep: markAnakStep });
+      markAnakStep("raw");
+    }
   }
 
   function drawAllSignals() {
@@ -1395,12 +1405,13 @@ Penurunan alfa oksipital (%) = (α_tutup − α_buka) / α_tutup × 100%  (&gt; 
     $("#sig-time-info").textContent = `Menampilkan ${ang(w, 0)} detik mulai detik ${ang(S.sigWinStart, 1)} · Klik grafik untuk memeriksa frekuensi di detik tersebut.`;
 
     // Global y-limit across conditions
-    let lim = 25;
+    const mags = [];
     S.meta.kond.forEach((k) => {
       const arr = D.signals[k].y;
-      for (let i = 0; i < arr.length; i += 4) lim = Math.max(lim, Math.abs(arr[i]));
+      for (let i = 0; i < arr.length; i += 4) mags.push(Math.abs(arr[i]));
     });
-    lim = Math.min(lim * 1.05, 160);
+    mags.sort((a, b) => a - b);
+    const lim = Math.max(8, mags[Math.floor(mags.length * 0.97)] * 1.15);
 
     S.meta.kond.forEach((k) => {
       const cv = $(`#cv-sig-${k}`);
@@ -1409,7 +1420,7 @@ Penurunan alfa oksipital (%) = (α_tutup − α_buka) / α_tutup × 100%  (&gt; 
       const wk = Math.min(w, sig.dur);
       const t0 = Math.max(0, Math.min(S.sigWinStart, sig.dur - wk));
       const t1 = t0 + wk;
-      const { ctx, w: cw, h: ch } = setupHiResCanvas(cv, 210);
+      const { ctx, w: cw, h: ch } = setupHiResCanvas(cv, 260);
       const padL = 42, padR = 12, padT = 26, padB = 24;
       const gw = cw - padL - padR, gh = ch - padT - padB;
       const col = S.meta.warna[k];
@@ -1473,16 +1484,16 @@ Penurunan alfa oksipital (%) = (α_tutup − α_buka) / α_tutup × 100%  (&gt; 
 
       const badgeTxt = `RMS ${ang(sig.rms, 1)} µV | ${ang(sig.puncak, 1)} Hz (${sig.puncak_pita}) | Bersih ${sig.n_bersih}/${sig.n_total}`;
       ctx.fillStyle = "rgba(255,255,255,0.9)";
-      ctx.fillRect(cw - 295, padT + 2, 283, 18);
+      ctx.fillRect(cw - 295, ch - 18, 283, 16);
       ctx.fillStyle = "#1D2330"; ctx.font = "600 10px Inter, sans-serif";
-      ctx.fillText(badgeTxt, cw - 290, padT + 14);
+      ctx.fillText(badgeTxt, cw - 290, ch - 6);
 
       cv.onclick = async (ev) => {
         const rect = cv.getBoundingClientRect();
         const x = ev.clientX - rect.left;
         if (x < padL || x > padL + gw) return;
         const clickT = t0 + ((x - padL) / gw) * wk;
-        const info = await api(`/api/subject-signal-inspect?k=${k}&t=${clickT.toFixed(3)}&roi=${encodeURIComponent(D.roi)}`);
+        const info = D.uploaded ? EEGStandalone.inspect(D, k, clickT) : await api(`/api/subject-signal-inspect?k=${k}&t=${clickT.toFixed(3)}&roi=${encodeURIComponent(D.roi)}`);
         if (info.ok) $("#anak-click-info").textContent = "🖱️ " + info.text;
       };
     });
@@ -1822,10 +1833,22 @@ Penurunan alfa oksipital (%) = (α_tutup − α_buka) / α_tutup × 100%  (&gt; 
     }, 500);
   }
 
+  const isSimGroup = (g) => /^sub-SIM/.test(g?.subjects?.[0]?.sid || "");
+
+  async function loadSimGroup() {
+    try {
+      const r = await api("/api/load-demo-group", { method: "POST", body: "{}" });
+      await refreshGroupStats();
+      const el = $("#grup-status-txt");
+      if (el) el.textContent = `Simulasi kelompok dimuat (${r.n} data sintetis; bukan hasil peserta nyata).`;
+    } catch (e) { setStatus(e.message, "err"); }
+  }
+
   async function refreshGroupStats() {
     const roi = $("#sel-grup-roi")?.value || S.meta.roi[0];
     const met = $("#sel-grup-met")?.value || S.meta.ukuran_grup[0];
     const res = await api(`/api/group-stats?roi=${encodeURIComponent(roi)}&met=${encodeURIComponent(met)}`);
+    if (isSimGroup(res) && res.report_text) res.report_text = "[DATA SIMULASI] " + res.report_text;
     S.groupData = res;
     updateSidebarState();
     if (res.ok) renderGroupCharts();
@@ -1837,7 +1860,7 @@ Penurunan alfa oksipital (%) = (α_tutup − α_buka) / α_tutup × 100%  (&gt; 
     if (!G || !G.ok) return;
     $("#grup-empty")?.classList.add("hidden");
     $("#grup-body")?.classList.remove("hidden");
-    $("#grup-plot-title").textContent = `${G.met_nama} · ${G.roi.split(" (")[0]} · N = ${G.n} anak`;
+    $("#grup-plot-title").textContent = `${G.met_nama} · ${G.roi.split(" (")[0]} · N = ${G.n} anak${isSimGroup(G) ? " · DATA SIMULASI" : ""}`;
 
     drawGroupBoxplot($("#cv-grup-box"), G);
     $("#tbl-grup-desc").innerHTML = `
@@ -2525,6 +2548,7 @@ Penurunan alfa oksipital (%) = (α_tutup − α_buka) / α_tutup × 100%  (&gt; 
           }
           if (S.subjectData) renderSubjectCharts();
           updateSidebarState();
+          await loadSimGroup();
           setStatus("Contoh sub-NDARZT957CWG siap. Statistik kelompok memerlukan data peserta nyata.", "ok");
         } catch (err) {
           setStatus("Siap dalam Mode Web Online.", "ok");

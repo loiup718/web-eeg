@@ -446,5 +446,5 @@
     return `./data/topo_${subjectPrefix}_${kind}.png`;
   }
 
-  window.EEGStandalone = { handle, getTopoUrl };
+  window.EEGStandalone = { handle, getTopoUrl, inspect: inspectSignalClient };
 })();
