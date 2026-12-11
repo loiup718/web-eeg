@@ -217,7 +217,19 @@
     const T = Math.min(200, mp + 5 * 1.4826 * median(p.map((v) => Math.abs(v - mp))));
     wins.forEach((w) => (w.ok = w.ptp <= T));
 
-    return { role, fs, fs2, segs, wins, L, T, roiRaw, roiClean, roiFilt, alpha, frontCh, occCh, nBad: nch - nGood };
+    const used = use(front);
+    const blok = segs.find((s) => s.k === "EC") || segs[0];
+    const si = Math.min(n - 1, Math.round(blok.a * fs));
+    const bad = good.findIndex((g) => !g);
+    const zOf = (c) => ({ nm: labels[c], sd: sd[c], lg: logs[c], z: (logs[c] - med) / (1.4826 * mad) });
+    const info = {
+      dur: n / fs, n, nch, nGood, events, med, mad: 1.4826 * mad,
+      baik: zOf(used[0]), buruk: bad >= 0 ? zOf(bad) : null,
+      nama: used.map((c) => labels[c]),
+      si, ref: ref[si], nilai: used.map((c) => data[si * nch + c]),
+      medPtp: mp, madPtp: median(p.map((v) => Math.abs(v - mp))),
+    };
+    return { role, fs, fs2, segs, wins, L, T, roiRaw, roiClean, roiFilt, alpha, frontCh, occCh, nBad: nch - nGood, info };
   }
 
   // spektrum rata-rata satu kondisi, memakai N jendela bersih pertama
@@ -231,7 +243,9 @@
       }
       return out;
     };
-    return { p: await avg(rec.frontCh), occ: rec.occCh.length ? await avg(rec.occCh) : null };
+    const per = [];
+    for (const ch of rec.frontCh) per.push(await avg([ch]));
+    return { p: await avg(rec.frontCh), per, list, occ: rec.occCh.length ? await avg(rec.occCh) : null };
   }
 
   function build(sid, roi, recs, specs, N) {
@@ -288,13 +302,21 @@
       const withDc = take(r.roiRaw, r.fs, rawStep);
       const mean = withDc.reduce((a, b) => a + b, 0) / withDc.length;
       const clean = take(r.roiClean, r.fs2, cleanStep);
-      return { fs: 125, kondisi: label, raw_with_dc: withDc, raw: withDc.map((v) => +(v - mean).toFixed(2)), filt: take(r.roiFilt, r.fs2, cleanStep), pre_ica: clean, clean };
+      return { fs: 125, kondisi: label, mulai: +s.a.toFixed(2), raw_with_dc: withDc, raw: withDc.map((v) => +(v - mean).toFixed(2)), filt: take(r.roiFilt, r.fs2, cleanStep), pre_ica: clean, clean };
     };
-    const byCond = { EC: sample(recs.rest, "EC", "Mata tertutup"), VID: sample(recs.video, "VID", "Video"), TASK: sample(recs.task, "TASK", "Tugas kognitif") };
+    const byCond = { EC: sample(recs.rest, "EC", "Mata tertutup"), EO: sample(recs.rest, "EO", "Mata terbuka"), VID: sample(recs.video, "VID", "Video"), TASK: sample(recs.task, "TASK", "Tugas kognitif") };
     const tl = (r, ks) => ({ tmax: r.roiClean.length / r.fs2, segs: Object.fromEntries(ks.map((k) => [k, segsByKey[k]])) });
 
+    const { contoh, steps } = langkah(sid, recs, specs, spectra, occAlpha, N);
+
     return {
-      ok: true, sid, demo: false, uploaded: true, roi, f: FREQ, signals, spectra, topo_channels: [],
+      contoh,
+      ok: true, sid, demo: false, uploaded: true, roi, f: FREQ, signals, spectra,
+      topo_channels: recs.rest.info.nama.map((ch, j) => {
+        const per = (k) => { const p = specs[k].per[j]; const j2 = (lo, hi) => FREQ.reduce((s, f, i) => (f >= lo && f < hi ? s + p[i] : s), 0); return { a: (j2(8, 13) / j2(1, 40)) * 100, t: j2(4, 8) / j2(13, 30) }; };
+        const nm10 = { E11: "Fz", E24: "F3", E124: "F4" }[ch] || ch;
+        return { ch, nm10, alpha_rel: Object.fromEntries(keys.map((k) => [k, per(k).a])), tbr: Object.fromEntries(keys.map((k) => [k, per(k).t])) };
+      }),
       summary: {
         berger_ok: drop > 20, berger_drop: drop, qc_ok: !issues.length, qc_issues: issues, rows, N_equal: N,
         interpretasi: [
@@ -309,11 +331,89 @@
           return [k, { fs: r.fs2 / step, y: Array.from({ length: Math.floor(r.roiClean.length / step) }, (_, i) => +r.roiClean[i * step].toFixed(2)) }];
         })),
         steps: {
-          "1.4": { timeline: { rest: tl(recs.rest, ["EO", "EC"]), VID: tl(recs.video, ["VID"]), TASK: tl(recs.task, ["TASK"]) } },
-          "2.0": { rows: [recs.rest, recs.video, recs.task].map((r) => ({ ambang: r.T.toFixed(1) })) },
+          ...steps,
+          "1.4": { ...steps["1.4"], timeline: { rest: tl(recs.rest, ["EO", "EC"]), VID: tl(recs.video, ["VID"]), TASK: tl(recs.task, ["TASK"]) } },
         },
       },
     };
+  }
+
+  // Contoh hitung dan data grafik dari rekaman yang diupload
+  function langkah(sid, recs, specs, spectra, occAlpha, N) {
+    const a = (v, d = 2) => (Number.isFinite(v) ? v.toFixed(d).replace(".", ",") : "–");
+    const rest = recs.rest, info = rest.info, fs = rest.fs, fs2 = rest.fs2;
+    const nama = { EC: "Mata tertutup", EO: "Mata terbuka", VID: "Video", TASK: "Tugas kognitif" };
+    const keys = ["EC", "EO", "VID", "TASK"];
+    const rec = (k) => (k === "VID" ? recs.video : k === "TASK" ? recs.task : rest);
+    const ec = rest.segs.find((s) => s.k === "EC");
+    const marks = info.events.filter((e) => /instructed_to(Open|Close)Eyes/i.test(e.v));
+    const on = marks.find((e) => Math.abs(e.t + 1 - ec.a) < 1e-6) || { t: ec.a - 1 };
+    const next = marks.find((e) => e.t > on.t)?.t ?? info.dur;
+    const contoh = {};
+    contoh["2.1"] = { ex: [["Awal potongan", `t₀ = ${a(on.t)} + 1 = ${a(ec.a)} s`], ["Akhir potongan", `t₁ = min(${a(next)} ; ${a(on.t + 40)} ; ${a(info.dur)}) = ${a(ec.b)} s`], ["Durasi", `${a(ec.b)} − ${a(ec.a)} = ${a(ec.b - ec.a)} s`], [`Jumlah sampel (${a(fs, 0)} Hz)`, `${a(ec.b - ec.a)} × ${a(fs, 0)} ≈ ${Math.round((ec.b - ec.a) * fs)} sampel`]], hasil: `Blok mata tertutup pertama dipakai dari detik ${a(ec.a)} sampai ${a(ec.b)}.` };
+
+    const potong = (x, rate) => Array.from(x.slice(Math.round(ec.a * rate), Math.round((ec.a + 10) * rate)));
+    const stat = (x) => { const m = x.reduce((s, v) => s + v, 0) / x.length; return { m, sd: Math.sqrt(x.reduce((s, v) => s + (v - m) ** 2, 0) / x.length) }; };
+    const b0 = stat(potong(rest.roiRaw, fs)), b1 = stat(potong(rest.roiFilt, fs2));
+    contoh["2.3"] = { ex: [["Cuplikan", "10 detik pertama mata tertutup, rata-rata Fz, F3, F4"], ["Rata-rata (offset)", `sebelum ${a(b0.m, 1)} µV → sesudah ${a(b1.m)} µV`], ["Simpangan baku", `sebelum ${a(b0.sd)} µV → sesudah ${a(b1.sd)} µV`]], hasil: "Garis dasar kembali ke sekitar 0; yang tersisa getaran 1–40 Hz." };
+
+    const q = info.buruk;
+    contoh["2.4"] = { ex: [["Kanal diperiksa", `${info.nch} kanal, median(log₁₀ SD) = ${a(info.med, 3)}, 1,4826 × MAD = ${a(info.mad, 3)}`], [`${info.baik.nm} (frontal)`, `SD ${a(info.baik.sd)} µV → z = (${a(info.baik.lg, 3)} − ${a(info.med, 3)}) / ${a(info.mad, 3)} = ${a(info.baik.z)}`], q ? [`${q.nm} (buruk)`, `SD ${a(q.sd)} µV → z = ${a(q.z)} → dikeluarkan`] : ["Kanal buruk", "tidak ada"], ["Jumlah kanal buruk", `${info.nch - info.nGood} kanal`]], hasil: "Versi browser hanya memakai SD (tanpa korelasi) dan tidak menginterpolasi; kanal buruk tidak ikut rata-rata referensi." };
+
+    const t = info.si / fs;
+    contoh["2.5"] = { ex: [["Rata-rata kanal baik", `pada t = ${a(t)} s, ${info.nGood} kanal: ${a(info.ref)} µV`], ...info.nama.map((nm, j) => [`Kanal ${nm}`, `${a(info.nilai[j])} − (${a(info.ref)}) = ${a(info.nilai[j] - info.ref)} µV`]), ["Resample", `${info.n} × ${a(fs2, 0)} / ${a(fs, 0)} = ${Math.round((info.n * fs2) / fs)} sampel`]], hasil: "Semua kanal memakai acuan yang sama." };
+
+    const nb = Math.round(ec.b * fs2) - Math.round(ec.a * fs2), hop = Math.round(fs2);
+    const hit = (k) => { const w = rec(k).wins.filter((x) => x.seg.k === k); return `${w.length} − ${w.filter((x) => !x.ok).length} = ${w.filter((x) => x.ok).length} jendela bersih`; };
+    contoh["2.7"] = { ex: [["Jumlah jendela blok pertama", `⌊(${nb} − ${rest.L}) / ${hop}⌋ + 1 = ${Math.floor((nb - rest.L) / hop) + 1}`], ["Ambang RestingState", `T = min(200 ; ${a(info.medPtp, 1)} + 5 × 1,4826 × ${a(info.madPtp, 1)}) = ${a(rest.T, 1)} µV`], ...keys.map((k) => [nama[k], hit(k)]), ["Dipakai per kondisi", `N = ${N} jendela`]], hasil: "Hanya jendela bersih yang dipakai di Tahap 3." };
+
+    // 3.1: satu jendela, satu kanal
+    const ch = rest.frontCh[0].clean, list = specs.EC.list, L = rest.L, i0 = list[0].i;
+    const x = Array.from(ch.slice(i0, i0 + L)), mean = x.reduce((s, v) => s + v, 0) / L;
+    const w = x.map((_, n) => 0.5 - 0.5 * Math.cos((2 * Math.PI * n) / L));
+    const xw = x.map((v, n) => (v - mean) * w[n]);
+    const dft = (f) => { let re = 0, im = 0; for (let n = 0; n < L; n++) { const th = (2 * Math.PI * f * n) / fs2; re += xw[n] * Math.cos(th); im -= xw[n] * Math.sin(th); } return { re, im }; };
+    const sw = w.reduce((s, v) => s + v * v, 0), X = dft(10), m2 = X.re ** 2 + X.im ** 2, p10 = (2 * m2) / (fs2 * sw);
+    contoh["3.1"] = { ex: [["Data", `kanal ${info.nama[0]}, jendela bersih pertama, ${L} sampel, rata-rata ${a(mean, 3)} µV`], ["Pilih frekuensi", `f = 10 Hz (alfa), k = ${Math.round((10 * L) / fs2)}`], ["Hasil jumlahan", `X = ${a(X.re)} ${X.im < 0 ? "−" : "+"} j${a(Math.abs(X.im))}`], ["Kuadrat besarnya", `|X|² = ${a(m2, 1)}`], ["Daya", `P = 2 × ${a(m2, 1)} / (${a(fs2, 0)} × ${a(sw, 1)}) = ${a(p10, 3)} µV²/Hz`]], hasil: `Satu jendela kanal ${info.nama[0]} punya daya ${a(p10, 3)} µV²/Hz di 10 Hz.` };
+    const wins25 = list.slice(0, 25).map((wn) => psd(ch, wn.i, L, fs2));
+    const k10 = FREQ.indexOf(10), per = specs.EC.per;
+    contoh["3.2"] = { ex: [["P₁ … P₅ di 10 Hz", wins25.slice(0, 5).map((v) => a(v[k10], 3)).join(" ; ")], [`Rata-rata ${N} jendela (${info.nama[0]})`, `${a(per[0][k10], 3)} µV²/Hz`], ["Rata-rata kanal", `(${per.map((v) => a(v[k10], 3)).join(" + ")}) / ${per.length} = ${a(specs.EC.p[k10], 3)} µV²/Hz`]], hasil: "Satu spektrum untuk daerah frontal." };
+
+    const sp = spectra.EC.bands, sumHz = (lo, hi) => FREQ.reduce((s, f, i) => (f >= lo && f < hi ? s + specs.EC.p[i] : s), 0), total = sumHz(1, 40) * 0.5;
+    contoh["3.3"] = { ex: [["Jumlah 8 titik theta (4–7,5 Hz)", `Σ = ${a(sumHz(4, 8), 3)}`], ["Daya theta", `${a(sumHz(4, 8), 3)} × 0,5 = ${a(sp.theta.abs, 3)} µV²`], ["Daya total 1–40 Hz", `${a(total, 3)} µV²`], ["Theta relatif", `${a(sp.theta.abs, 3)} / ${a(total, 3)} × 100 = ${a(sp.theta.rel, 1)}%`]], hasil: `Saat mata tertutup, theta mengisi ${a(sp.theta.rel, 1)}% daya frontal.` };
+
+    const tbr = (k) => spectra[k].TBR, ubah = (k) => ((tbr(k) - tbr("EC")) / tbr("EC")) * 100;
+    contoh["3.4"] = { ex: keys.map((k) => [nama[k], `${a(spectra[k].bands.theta.abs, 3)} / ${a(spectra[k].bands.beta.abs, 3)} = ${a(tbr(k), 3)}${k === "EC" ? " (acuan)" : `, berubah ${a(ubah(k), 1)}%`}`]), hasil: `TBR ${tbr("TASK") < tbr("EC") ? "lebih rendah" : "lebih tinggi"} saat tugas kognitif dibanding mata tertutup.` };
+
+    const f35 = FREQ.filter((f) => f >= 2 && f <= 40), p35 = f35.map((f) => specs.EC.p[FREQ.indexOf(f)]);
+    const lx = f35.map(Math.log10), ly = p35.map((v) => Math.log10(Math.max(v, 1e-9)));
+    const mx = lx.reduce((s, v) => s + v, 0) / lx.length, my = ly.reduce((s, v) => s + v, 0) / ly.length;
+    const slope = lx.reduce((s, v, i) => s + (v - mx) * (ly[i] - my), 0) / lx.reduce((s, v) => s + (v - mx) ** 2, 0), cut = my - slope * mx;
+    let peak = 7, best = -Infinity;
+    f35.forEach((f, i) => { const r = ly[i] - (slope * lx[i] + cut); if (f >= 7 && f <= 13 && r > best) { best = r; peak = f; } });
+    const ac = occAlpha.EC ?? 0, ao = occAlpha.EO ?? 0, drop = ac ? ((ac - ao) / ac) * 100 : 0;
+    contoh["3.5"] = { ex: [["Garis tren", `a = ${a(slope, 3)} ; b = ${a(cut, 3)}`], ["Puncak alfa", `selisih terbesar di ${a(peak, 1)} Hz`], ["Penurunan alfa oksipital", ac ? `(${a(ac, 3)} − ${a(ao, 3)}) / ${a(ac, 3)} × 100 = ${a(drop, 1)}%` : "kanal oksipital tidak ada"]], hasil: drop > 20 ? "Penurunan lebih dari 20%: efek Berger muncul." : "Penurunan tidak lebih dari 20%: efek Berger tidak jelas pada rekaman ini." };
+
+    const segsRest = Object.fromEntries(["EO", "EC"].map((k) => [k, rest.segs.filter((s) => s.k === k).map((s) => [s.a, s.b])]));
+    const arti = {
+      resting_start: "rekaman istirahat dimulai", instructed_toopeneyes: "instruksi BUKA mata", instructed_tocloseeyes: "instruksi TUTUP mata",
+    };
+    const total_s = (k) => rec(k).segs.filter((s) => s.k === k).reduce((s, x) => s + x.b - x.a, 0);
+    const steps = {
+      "1.3": { hit: `Anak ${sid}, file RestingState:\n  n_kanal = ${info.nch}, fs = ${a(fs, 0)} Hz, durasi = ${a(info.dur, 1)} s\n  ukuran ≈ ${info.nch} × ${a(fs, 0)} × ${a(info.dur, 1)} × 4 byte = ${a((info.nch * fs * info.dur * 4) / 1e6, 1)} MB` },
+      "1.4": {
+        events: info.events.slice(0, 16).map((e) => ({ onset: a(e.t), value: e.v, arti: arti[e.v.toLowerCase()] || "penanda lain" })),
+        arti: `Batang berwarna adalah bagian rekaman yang dipakai. Anak ${sid} menyumbang: ${keys.map((k) => `${nama[k].toLowerCase()} ${a(total_s(k), 0)} s`).join(", ")}.`,
+      },
+      "2.0": { rows: [["RestingState", rest, `Tutup ${hit("EC").split("= ")[1]} · Buka ${hit("EO").split("= ")[1]}`], ["Video", recs.video, hit("VID").split("= ")[1]], ["Tugas", recs.task, hit("TASK").split("= ")[1]]].map(([file, r, jendela]) => ({ file, kanal_buruk: r.nBad, n_ica: "tidak dijalankan", ambang: r.T.toFixed(1), jendela })) },
+      "2.1": { segs_rest: segsRest, tmax_rest: info.dur, ev_markers: marks.map((e) => ({ t: e.t, k: /Open/i.test(e.v) ? "EO" : "EC" })), arti: "Garis tegak = penanda di file events. Batang berwarna = bagian yang dipakai." },
+      "3.1": { plot: { ch: info.nama[0], x_dc: x.map((v) => v - mean), xw, f: FREQ, Pm: FREQ.map((f) => { const y = dft(f); return (2 * (y.re ** 2 + y.im ** 2)) / (fs2 * sw); }) }, arti: ["Kiri: sinyal 2 detik (abu-abu) dan sesudah dikali jendela Hann (ungu). Kanan: periodogram jendela ini."] },
+      "3.2": { plot: { ch: info.nama[0], f: FREQ, windows: wins25, mean_ch: per[0] }, arti: ["Garis tipis = periodogram tiap jendela; garis tebal = rata-ratanya. Kanan: PSD keempat kondisi."] },
+      "3.3": { arti: ["Kiri: luas di bawah kurva mata tertutup = daya tiap pita. Kanan: porsi tiap pita di keempat kondisi."] },
+      "3.4": { arti: `TBR anak ${sid}: ${keys.map((k) => `${nama[k].toLowerCase()} ${a(tbr(k))}`).join(", ")}.` },
+      "3.5": { plot: { f: f35, p_ec: p35, fit_1f: f35.map((f) => 10 ** (slope * Math.log10(f) + cut)), puncak_alfa: peak, alfa_ec: ac, alfa_eo: ao, drop_pct: drop }, arti: ["Kiri: spektrum mata tertutup dan garis tren 1/f. Kanan: alfa oksipital mata tertutup vs terbuka."] },
+    };
+    return { contoh, steps };
   }
 
   async function processFolder(fileList, say, roi) {

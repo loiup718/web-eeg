@@ -1,7 +1,7 @@
 /**
  * rumus.js — Kartu "Rumus dan alasan memakainya" + contoh hitung.
- * Angka tahap 2–3 berasal dari data simulasi belajar (data/demo.json).
- * Angka tahap 4 dihitung langsung dari data kelompok yang sedang dimuat.
+ * Contoh tahap 2–3 memakai data peserta bawaan atau data anak yang diunggah.
+ * Tahap 4 dihitung dari data kelompok yang sedang dimuat.
  */
 (function () {
   // ---------- pembantu MathML ----------
@@ -212,12 +212,36 @@
 
   const isSim = (gd) => /^sub-SIM/.test(gd?.subjects?.[0]?.sid || "");
 
-  function card(code, gd) {
+  // Contoh hitung data asli anak sub-NDARZT957CWG (hasil pipeline Python)
+  const ASLI = {
+    "2.1": { ex: [["Awal potongan", "t₀ = 144,14 + 1 = 145,14 s"], ["Akhir potongan", "t₁ = min(184,13 ; 144,14 + 40 ; 428,8) = 184,13 s"], ["Durasi", "184,13 − 145,14 = 39,00 s"], ["Jumlah sampel (500 Hz)", "ke-72.568 sampai ke-92.067 = 19.499 sampel"]], hasil: "Blok mata tertutup pertama dipakai dari detik 145,14 sampai 184,13." },
+    "2.2": { ex: [["Titik paling berotot", "t = 396,96 s, kanal E76: L = 2,406 ; median = 1,558 ; MAD = 0,017"], ["Skor z", "(2,406 − 1,558) / (1,4826 × 0,017) = 32,76 → lebih dari 4, kanal tegang"], ["Porsi kanal tegang", "88 / 90 = 97,8% (rata-rata 0,25 s = 96,4% ≥ 10%)"], ["Total di file RestingState", "18,0% waktu terdeteksi otot"]], hasil: "Waktu t = 396,96 s ditandai sebagai noise otot." },
+    "2.3": { ex: [["Panjang filter", "3,3 / 1 × 500 = 1.650 → dibulatkan ganjil 1.651"], ["Offset DC", "−11.530,2 µV → 0,01 µV"], ["Daya < 1 Hz", "16,78 → 1,822 µV² (turun 89,1%)"], ["Daya > 40 Hz", "20,045 → 0,049 µV² (turun 99,8%)"], ["Daya 1–40 Hz", "12,21 → 12,06 µV² (99% dipertahankan)"]], hasil: "Noise hilang, gelombang otak 1–40 Hz tetap utuh." },
+    "2.4": { ex: [["E58 (normal)", "z = (0,971 − 0,973) / 0,238 = −0,01 ; r = 0,892 → dipakai"], ["E53: skor z", "(0,704 − 0,973) / 0,238 = −1,13"], ["E53: korelasi tetangga", "r = 0,155 < 0,4 → BURUK"], ["File RestingState", "5 kanal buruk: E7, E53, E80, E101, E104"]], hasil: "Kanal buruk diinterpolasi dari tetangganya." },
+    "2.5": { ex: [["Rata-rata semua kanal", "323,6 / 91 = 3,56 µV (t = 126,14 s)"], ["Kanal E11", "2,11 − 3,56 = −1,44 µV"], ["Kanal E24", "0,81 − 3,56 = −2,75 µV"], ["Kanal E124", "5,16 − 3,56 = 1,60 µV"], ["Resample", "153.336 × 250 / 500 = 76.668 sampel"]], hasil: "Semua kanal punya acuan yang sama dan data jadi setengah ukuran." },
+    "2.6": { ex: [["IC2", "z = (0,905 − 0,177) / 0,262 = 2,78 → dibuang"], ["IC1", "z = (0,792 − 0,177) / 0,262 = 2,35 → dibuang"], ["IC6", "z = (0,569 − 0,177) / 0,262 = 1,50 → dibuang (r ≥ 0,5)"], ["IC3", "r = 0,328 → dipertahankan"]], hasil: "3 komponen kedipan/gerak mata dibuang dari file RestingState." },
+    "2.7": { ex: [["Jumlah jendela blok pertama", "⌊(9749 − 500) / 250⌋ + 1 = 37"], ["Ambang", "T = min(200 ; 58,7 + 5 × 1,4826 × 14,4) = 165,8 µV"], ["Mata tertutup", "188 − 34 (amplitudo) − 0 (otot) = 154 bersih"], ["Mata terbuka", "91 − 27 − 6 = 58 bersih"], ["Dipakai per kondisi", "N = min(154, 58, 132, 154) = 58"]], hasil: "58 jendela bersih per kondisi dipakai di Tahap 3." },
+    "3.1": { ex: [["Data", "kanal E11, mata tertutup, jendela pertama, rata-rata 1,609 µV"], ["Pilih frekuensi", "f = 20 × 250 / 500 = 10 Hz (alfa)"], ["Hasil jumlahan", "X[20] = −79,66 + j51,70"], ["Kuadrat besarnya", "|X|² = 9.019,3"], ["Daya", "P = 2 × 9.019,3 / (250 × 187,5) = 0,385 µV²/Hz"]], hasil: "Satu jendela kanal E11 punya daya 0,385 µV²/Hz di 10 Hz." },
+    "3.2": { ex: [["Rata-rata kanal E11", "35,54 / 58 = 0,613 µV²/Hz"], ["Tiga kanal frontal", "(0,613 + 0,581 + 0,618) / 3"], ["Hasil", "p(10 Hz) = 0,604 µV²/Hz"]], hasil: "Satu spektrum untuk daerah frontal." },
+    "3.3": { ex: [["Jumlah 8 titik theta (4–7,5 Hz)", "Σ = 6,463"], ["Daya theta", "6,463 × 0,5 = 3,231 µV²"], ["Daya total", "53,482 × 0,5 = 26,741 µV²"], ["Theta relatif", "3,231 / 26,741 × 100 = 12,1%"]], hasil: "Saat mata tertutup, theta mengisi 12,1% daya frontal." },
+    "3.4": { ex: [["Mata tertutup (acuan)", "3,231 / 2,309 = 1,400"], ["Mata terbuka", "5,076 / 2,473 = 2,052 (naik 46,6%)"], ["Video", "2,547 / 4,953 = 0,514 (turun 63,3%)"], ["Tugas kognitif", "1,764 / 6,950 = 0,254 (turun 81,9%)"]], hasil: "TBR paling rendah saat tugas kognitif: beta lebih dominan." },
+    "3.5": { ex: [["Garis tren", "a = −1,587 ; b = 1,144"], ["Puncak alfa", "selisih terbesar 0,477 di 11,0 Hz"], ["Penurunan alfa oksipital", "(12,074 − 4,595) / 12,074 × 100 = 61,9%"]], hasil: "Penurunan lebih dari 20%: efek Berger muncul." },
+  };
+  const SID_ASLI = "sub-NDARZT957CWG";
+
+  function card(code, gd, sd) {
     if (!R[code]) return "";
     const d = R[code](gd);
-    const fromSim = !code.startsWith("4.");
+    const tahap4 = code.startsWith("4.");
+    let sumber = "data simulasi belajar";
+    if (!tahap4 && sd && !sd.demo) {
+      const milik = sd.contoh?.[code];
+      const pakai = milik || ASLI[code];
+      if (pakai) { d.ex = pakai.ex; d.hasil = pakai.hasil; }
+      sumber = milik ? `data asli ${sd.sid} (upload)` : `data asli ${SID_ASLI}${sd.sid !== SID_ASLI || sd.uploaded ? " (contoh bawaan; langkah ini tidak dihitung untuk data upload)" : ""}`;
+    }
     const ex = d.ex
-      ? `<div class="rm-sub">Contoh hitung <span>${fromSim ? "data simulasi belajar" : `${isSim(gd) ? "data kelompok simulasi" : "data kelompok"}, ${gd.n} anak`}</span></div>
+      ? `<div class="rm-sub">Contoh hitung <span>${tahap4 ? `${isSim(gd) ? "data kelompok simulasi" : "data kelompok"}, ${gd.n} anak` : sumber}</span></div>
          <ol class="rm-ex">${d.ex.map(([t, v]) => `<li><div class="rm-t">${t}</div><div class="rm-v">${v}</div></li>`).join("")}</ol>
          ${d.hasil ? `<div class="rm-res">Artinya: ${d.hasil}</div>` : ""}`
       : `<div class="rm-res">${d.note || "Data kelompok belum dimuat."}</div>`;

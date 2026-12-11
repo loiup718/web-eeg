@@ -3,7 +3,7 @@
  * Dipakai di Alur Analisis dan Analisis per Anak.
  */
 (function () {
-  const KONDISI = [["EC", "RestingState"], ["VID", "Menonton video"], ["TASK", "Tugas kognitif"]];
+  const KONDISI = [["EC", "RestingState (buka + tutup)"], ["VID", "Menonton video"], ["TASK", "Tugas kognitif"]];
   const WARNA = { EC: "#7C5CD6", EO: "#2F7DE1", VID: "#E8912D", TASK: "#2BA66B" };
   const NAMA = { EC: "Mata tertutup", EO: "Mata terbuka", VID: "Video", TASK: "Tugas" };
   const URUTAN = ["raw", "2.1", "2.2", "2.3", "2.4", "2.5", "2.6", "2.7", "3.1", "3.3", "4.0"];
@@ -131,7 +131,10 @@
           <b>Tahap Input belum mengolah sinyal.</b><br>
           Pada subbab 1.1–1.4, aplikasi membaca sumber data, aturan seleksi, berkas, dan penanda waktu. Gelombang masih sama dengan rekaman mentah. Filter dan pembersihan sinyal baru dimulai pada Tahap 2.
         </div>
+        <div class="ps-label ps-l1 hidden" style="color:#2F7DE1">Mata terbuka</div>
         <canvas class="anim-canvas ps-proc"></canvas>
+        <div class="ps-label ps-l2 hidden" style="color:#7C5CD6">Mata tertutup</div>
+        <canvas class="anim-canvas ps-proc2 hidden"></canvas>
         <img class="ps-topo hidden" alt="Peta topografi alfa dan TBR di empat kondisi" style="width:100%;border-radius:10px;border:1px solid var(--line)">
         <div class="ps-overview hidden"><input type="range" class="slider ps-scrub" min="0" max="100" step="0.5" value="0" aria-label="Geser waktu"></div>
         <div class="ps-split hidden"><div class="ps-label" style="color:#1B2559">Sesudah dipotong: mata terbuka vs mata tertutup</div><canvas class="anim-canvas ps-eoec"></canvas></div>
@@ -139,7 +142,7 @@
       </div>`;
 
     const q = (s) => container.querySelector(s);
-    const cvSplit = q(".ps-eoec"), cvRaw = q(".ps-raw"), cvProc = q(".ps-proc"), head = q(".ps-label.proc"), cap = q(".ps-cap"), scrub = q(".ps-scrub");
+    const cvSplit = q(".ps-eoec"), cvRaw = q(".ps-raw"), cvProc = q(".ps-proc"), cvProc2 = q(".ps-proc2"), head = q(".ps-label.proc"), cap = q(".ps-cap"), scrub = q(".ps-scrub");
 
     // ---------- data ----------
     const adaOtot = () => !!D.demo && !!sampleFor(D, st.key);
@@ -185,10 +188,10 @@
     }
 
     // mark: "noise" = oranye (2.2), "abu" = abu-abu, "cut" = keluarkan bagian otot
-    function wave(cv, ys, fs, color, from, mark) {
-      const { ctx, w, h } = canvasCtx(cv, 250);
+    function wave(cv, ys, fs, color, from, mark, opt) {
+      const { ctx, w, h } = opt || canvasCtx(cv, 250);
       const padL = 58, gw = w - padL - 8;
-      const center = median(ys), vmax = spread(ys) / st.zoom;
+      const center = median(ys), vmax = (opt?.vmax || spread(ys)) / st.zoom;
       axis(ctx, w, h, center, vmax, padL);
       const N = Math.floor(st.win * fs);
       const i0 = Math.floor(from * fs);
@@ -223,10 +226,10 @@
       return { ctx, w, h, padL, gw, center, vmax, N, i0 };
     }
 
-    function windowsOverlay(g, ys, fs) {
+    function windowsOverlay(g, ys, fs, k) {
       const { ctx, padL, gw, h, i0, N } = g;
       const rows = D.alur?.steps?.["2.0"]?.rows;
-      const file = st.key === "EC" ? 0 : st.key === "VID" ? 1 : 2;
+      const file = (k || st.key) === "VID" ? 1 : (k || st.key) === "TASK" ? 2 : 0;
       const T = parseFloat(String(rows?.[file]?.ambang || (D.demo ? ["167,3", "167,3", "167,3"][file] : "200")).replace(",", "."));
       const L = 2 * fs, hop = fs;
       for (let s = Math.floor(i0 / hop) * hop, j = 0; s < i0 + N; s += hop, j++) {
@@ -319,6 +322,66 @@
       for (let t = Math.ceil(t0 / 5) * 5; t < t0 + span - 1; t += 5) ctx.fillText(`${t} s`, X(t), h - 7);
     }
 
+    // ---------- dua lajur: mata terbuka dan mata tertutup ----------
+    const pasangan = () => st.key === "EC" && !["raw", "2.1", "4.0"].includes(st.step);
+    const siapa = () => (D.demo ? "simulasi" : D.sid);
+    function sampleK(k) {
+      const by = D.alur?.compare_samples_by_condition?.[k];
+      if (by) return by;
+      const cs = D.alur?.compare_samples;
+      return cs && cs.kondisi === NAMA[k] ? cs : null;
+    }
+    const bersihK = (k) => memo(`bersih|${k}`, () => {
+      const s = sampleK(k);
+      return s ? { y: s.clean, fs: s.fs } : { y: D.signals[k].y.slice(0, 2000), fs: D.signals[k].fs };
+    });
+    const mulai = (s) => (s && s.mulai !== undefined ? `, mulai detik ${fmt(s.mulai)}` : "");
+    function lajurMentah(k) {
+      if (st.step.startsWith("3.")) { const c = bersihK(k); return { k, ys: c.y, fs: c.fs, color: WARNA[k], title: `${NAMA[k]} · ${siapa()} · sinyal bersih` }; }
+      const s = sampleK(k);
+      if (!s) return { k, ys: null, title: `${NAMA[k]} · ${siapa()}` };
+      let ys = s.raw_with_dc || s.raw;
+      if (st.step !== "2.1" && D.demo) ys = memo(`otot|${k}`, () => tambahOtot(ys, s.fs));
+      return { k, ys, fs: s.fs, color: "#C62828", title: `${NAMA[k]} · ${siapa()} · sinyal mentah${mulai(s)}`, mark: D.demo ? (st.step === "2.2" ? "noise" : "abu") : null };
+    }
+    function lajurHasil(k) {
+      const s = sampleK(k), t = st.step;
+      if (!s) { const c = bersihK(k); return { k, ys: c.y, fs: c.fs, color: "#1E8E5A", title: `${NAMA[k]} · ${siapa()} · hasil akhir (sudah bersih)`, windows: t === "2.7" }; }
+      let ys = t === "2.2" ? (s.raw_with_dc || s.raw) : ["2.3", "2.4"].includes(t) ? s.filt : t === "2.5" ? s.pre_ica : s.clean;
+      if (t === "2.2" && D.demo) ys = memo(`otot|${k}`, () => tambahOtot(ys, s.fs));
+      const color = ["2.3", "2.4", "2.5"].includes(t) ? "#2F7DE1" : "#1E8E5A";
+      return { k, ys, fs: s.fs, color, title: `${NAMA[k]} · ${siapa()} · setelah ${t}`, mark: D.demo ? "cut" : null, windows: t === "2.7" };
+    }
+    function pairView(cv, items, from, hl) {
+      const H = 200;
+      const { ctx, w } = canvasCtx(cv, H * items.length);
+      const vm = (list) => (list.length ? Math.max(...list.map((it) => spread(it.ys))) : 0);
+      const vmax = vm(items.filter((it) => it.ys));
+      items.forEach((it, j) => {
+        ctx.save(); ctx.translate(0, j * H);
+        ctx.fillStyle = WARNA[it.k]; ctx.font = "800 12px Inter, sans-serif"; ctx.fillText(it.title, 58, 14, w - 66);
+        ctx.translate(0, 18);
+        const h = H - 22;
+        if (!it.ys) {
+          ctx.fillStyle = "#F4F5F9"; ctx.fillRect(58, 8, w - 66, h - 28);
+          ctx.fillStyle = "#5B6472"; ctx.font = "600 12px Inter, sans-serif";
+          ctx.fillText("Rekaman mentah tidak tersimpan di data bawaan web.", 70, h / 2 - 14, w - 90);
+          ctx.fillText("Klik “Upload data anak” untuk menampilkannya.", 70, h / 2 + 6, w - 90);
+        } else {
+          const g = wave(cv, it.ys, it.fs, it.color, from, it.mark, { ctx, w, h, vmax });
+          if (it.windows) windowsOverlay(g, it.ys, it.fs, it.k);
+          if (hl !== undefined) { ctx.fillStyle = "rgba(124,92,214,.13)"; ctx.fillRect(g.padL + g.gw * (hl / st.win), 8, g.gw * Math.min(1, 2 / st.win), h - 28); }
+        }
+        ctx.restore();
+      });
+    }
+
+    function tabelKanal() {
+      const keys = ["EC", "EO", "VID", "TASK"];
+      const baris = (judul, f) => (D.topo_channels || []).map((c) => `<tr><td><b>${c.nm10} (${c.ch})</b></td><td>${judul}</td>${keys.map((k) => `<td>${fmt(c[f][k], 2)}</td>`).join("")}</tr>`).join("");
+      return `<div class="table-wrap"><table class="data-table"><thead><tr><th>Kanal</th><th>Ukuran</th>${keys.map((k) => `<th>${NAMA[k]}</th>`).join("")}</tr></thead><tbody>${baris("Alfa relatif (%)", "alpha_rel")}${baris("TBR", "tbr")}</tbody></table></div>`;
+    }
+
     // Dua hasil potongan RestingState berdampingan, skala sama
     function splitView(cv) {
       const { ctx, w } = canvasCtx(cv, 300);
@@ -341,6 +404,14 @@
         ctx.strokeStyle = WARNA[k]; ctx.lineWidth = 1.3; ctx.beginPath();
         for (let i = 0; i < N; i++) { const x = padL + (i / (N - 1)) * gw, y = mid - ((sg.y[i0 + i] || 0) / vmax) * 60; i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
         ctx.stroke();
+        // Penunjuk merah bergerak melintasi cuplikan 8 detik agar aliran waktu mudah diikuti.
+        const posisi = (st.t2 % win) / win;
+        const ix = Math.min(N - 1, Math.floor(posisi * N));
+        const px = padL + posisi * gw;
+        const py = mid - ((sg.y[i0 + ix] || 0) / vmax) * 60;
+        ctx.strokeStyle = "#E04F39"; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(px, top + 24); ctx.lineTo(px, top + 146); ctx.stroke();
+        ctx.fillStyle = "#E04F39"; ctx.beginPath(); ctx.arc(px, py, 4, 0, Math.PI * 2); ctx.fill();
         (sg.bnd || []).forEach((b) => {
           if (b <= t0 || b >= t0 + win) return;
           const x = padL + ((b - t0) / win) * gw;
@@ -388,9 +459,11 @@
     }
 
     function hannView(cv, top, ys, fs, pilih, geser, total) {
+      if (top) {
       // tandai potongan 2 detik pada grafik atas
       const { ctx: c0, padL, gw, h: h0 } = top;
       c0.fillStyle = "rgba(124,92,214,.13)"; c0.fillRect(padL + gw * (geser / st.win), 8, gw * Math.min(1, 2 / st.win), h0 - 28);
+      }
 
       const { ctx, w } = canvasCtx(cv, 360);
       const L = Math.round(2 * fs), i0 = Math.floor(pilih * fs);
@@ -412,10 +485,10 @@
       curve(ctx, A, sp, "#7C5CD6", 2.2);
     }
 
-    function welchView(cv, ys, fs) {
+    function welchView(cv, ys, fs, k = st.key) {
       const { ctx, w } = canvasCtx(cv, 300);
       const L = Math.round(2 * fs), hop = Math.round(fs);
-      const wins = memo(`welch|${st.key}`, () => {
+      const wins = memo(`welch|${k}`, () => {
         const out = [];
         for (let s = 0; s + L <= ys.length; s += hop) out.push(periodogram(ys.slice(s, s + L), fs));
         return out;
@@ -426,24 +499,25 @@
       ctx.fillText(`Spektrum ${wins.length} jendela (tipis) → rata-rata (tebal)`, 58, 14);
       const A = specAxis(ctx, w, 24, 244, max);
       wins.forEach((win) => curve(ctx, A, win, "#B8BEC9", 1));
-      curve(ctx, A, avg.slice(0, Math.max(2, Math.floor(st.morph * avg.length))), WARNA[st.key], 2.8);
+      curve(ctx, A, avg.slice(0, Math.max(2, Math.floor(st.morph * avg.length))), WARNA[k], 2.8);
     }
 
     const PITA = [["delta", "Delta 1–4 Hz", 1, 4, "#6B7686"], ["theta", "Theta 4–8 Hz", 4, 8, "#B7791F"], ["alpha", "Alfa 8–13 Hz", 8, 13, "#2E8B66"], ["beta", "Beta 13–30 Hz", 13, 30, "#C9473F"]];
 
-    function bandWaveView(cv, ys, fs, from) {
+    function bandWaveView(cv, ys, fs, from, key = st.key) {
       const { ctx, w } = canvasCtx(cv, 400);
-      const waves = PITA.map(([, , lo, hi]) => pita(ys, fs, lo, hi, `w|${st.key}`));
-      const vmax = peakOf(waves), sp = D.spectra[st.key];
+      const waves = PITA.map(([, , lo, hi]) => pita(ys, fs, lo, hi, `w|${key}`));
+      const vmax = peakOf(waves), sp = D.spectra[key];
       PITA.forEach(([k, nm, , , c], i) => lane(ctx, w, i * 98, 94, waves[i], fs, from, vmax, c, `${nm} · daya relatif ${fmt(sp.bands[k].rel)}%`));
     }
 
-    function tbrView(cv, ys, fs, from) {
-      const { ctx, w } = canvasCtx(cv, 380);
-      const th = pita(ys, fs, 4, 8, `w|${st.key}`), be = pita(ys, fs, 13, 30, `w|${st.key}`);
-      const vmax = peakOf([th, be]), sp = D.spectra[st.key];
+    function tbrView(cv, ys, fs, from, key = st.key, bars = true) {
+      const { ctx, w } = canvasCtx(cv, bars ? 380 : 216);
+      const th = pita(ys, fs, 4, 8, `w|${key}`), be = pita(ys, fs, 13, 30, `w|${key}`);
+      const vmax = peakOf([th, be]), sp = D.spectra[key];
       lane(ctx, w, 0, 104, th, fs, from, vmax, PITA[1][4], `Theta · ${fmt(sp.bands.theta.abs, 2)} µV²`);
       lane(ctx, w, 108, 104, be, fs, from, vmax, PITA[3][4], `Beta · ${fmt(sp.bands.beta.abs, 2)} µV²`);
+      if (!bars) return;
       const keys = ["EC", "EO", "VID", "TASK"], max = Math.max(...keys.map((k) => D.spectra[k].TBR)) || 1;
       ctx.fillStyle = "#1B2559"; ctx.font = "700 12px Inter, sans-serif"; ctx.fillText("TBR (theta / beta) per kondisi", 12, 234);
       keys.forEach((k, i) => {
@@ -477,11 +551,18 @@
       let note = KET[s] || "";
       if (!hasSample && s !== "4.0" && !s.startsWith("3.")) note = "Rekaman mentah untuk kondisi ini tidak tersimpan di data web; yang tampil hanya hasil akhirnya (bersih). " + (cut ? note : "");
       if (cut && !D.demo) note += D.alur?.kontinu ? " Grafik ini memakai rekaman anak yang diupload (sudah difilter), termasuk bagian transisinya." : " Data bawaan ini hanya menyimpan potongan bersih, jadi sinyal di jeda transisi dikosongkan.";
-      if (cut && st.key === "EC") note += " Di bawahnya: potongan mata terbuka dan mata tertutup ditampilkan terpisah dengan skala yang sama (sinyal sudah diolah).";
+      if (cut && st.key === "EC") note += " Di bawahnya: potongan mata terbuka dan mata tertutup ditampilkan terpisah dengan skala yang sama. Penunjuk merah bergerak menelusuri sinyal yang sudah diolah.";
       if (!D.demo && s === "2.2") note = "Data anak asli tidak ditambahi noise buatan. Deteksi otot memakai data 500 Hz sehingga tidak diperagakan di cuplikan ini; pilih sumber Simulasi belajar untuk melihat contoh noise otot.";
       if (cut && D.demo) note += " Sinyal di jeda transisi adalah ilustrasi.";
       if (!D.demo && st.key === "EC" && hasSample && !cut && !s.startsWith("3.") && s !== "4.0") note += ` Contoh 8 detik ini dari blok ${String(sampleFor(D, st.key).kondisi).toLowerCase()}.`;
       if (D.uploaded && ["2.2", "2.4", "2.6"].includes(s)) note = "Pengolahan di browser tidak melakukan langkah ini (deteksi otot, interpolasi kanal, ICA), jadi bentuk sinyal tidak berubah.";
+      const pair = pasangan();
+      if (pair && !s.startsWith("3.")) {
+        note = (!D.demo && s === "2.2" ? "Waktu yang berotot ditandai pada grafik di kartu penjelasan di bawah; sinyalnya tidak diubah di cuplikan ini." : KET[s] || "") + " Lajur atas = mata terbuka, lajur bawah = mata tertutup; keduanya rata-rata kanal Fz, F3, F4 dan berskala sama.";
+        if (!D.demo && !sampleK("EC")) note += " Data bawaan hanya menyimpan contoh mentah dan tahap antara untuk mata terbuka. Lajur mata tertutup memakai hasil akhirnya; upload berkas anak untuk melihat semua tahapnya.";
+        if (D.uploaded && ["2.2", "2.4", "2.6"].includes(s)) note += " Pengolahan di browser tidak menjalankan langkah ini, jadi bentuk sinyalnya tidak berubah.";
+      }
+      if (!D.demo && s === "3.6") note = "Nilai alfa relatif dan TBR tiap kanal frontal, dihitung dari seluruh rekaman anak ini.";
       if (adaOtot() && s === "2.2") note += " Noise otot di contoh ini sengaja ditambahkan (buatan) untuk latihan membedakan.";
       if (adaOtot() && ["2.3", "2.4", "2.5", "2.6"].includes(s)) note += " Bagian otot yang ditandai di 2.2 tetap dikeluarkan.";
       cap.textContent = note;
@@ -489,7 +570,13 @@
       q(".ps-split").classList.toggle("hidden", !(cut && st.key === "EC"));
       q(".ps-winl").classList.toggle("hidden", cut || s === "4.0");
       q(".ps-table")?.remove();
-      cvProc.classList.toggle("hidden", s === "raw" || s === "4.0" || (s === "3.6" && D.demo));
+      const kanal = s === "3.6" && !D.demo && (D.topo_channels || []).length > 0;
+      const dua = pair && ["3.1", "3.2", "3.3", "3.4"].includes(s);
+      q(".ps-l1").classList.toggle("hidden", !dua);
+      q(".ps-l2").classList.toggle("hidden", !dua);
+      cvProc2.classList.toggle("hidden", !dua);
+      if (kanal) head.insertAdjacentHTML("afterend", `<div class="ps-table">${tabelKanal()}</div>`);
+      cvProc.classList.toggle("hidden", s === "raw" || s === "4.0" || kanal || (s === "3.6" && D.demo));
       q(".ps-input-note").classList.toggle("hidden", s !== "raw");
       const topo = q(".ps-topo");
       topo.classList.toggle("hidden", !(s === "3.6" && D.demo));
@@ -497,7 +584,7 @@
       cvRaw.classList.toggle("hidden", s === "4.0");
       q(".ps-label.raw").classList.toggle("hidden", s === "4.0");
       q(".ps-label.raw").style.color = s.startsWith("3.") ? "#1E8E5A" : "";
-      q(".ps-label.raw").textContent = s.startsWith("3.") ? "Sebelum diolah: sinyal bersih dari 2.7" : cut ? (D.demo ? "Sebelum dipotong: satu rekaman menyambung" : "Sebelum diberi sekat") : hasSample ? "Sinyal mentah (raw)" : "Sinyal bersih";
+      q(".ps-label.raw").textContent = s.startsWith("3.") ? "Sebelum diolah: sinyal bersih dari 2.7" : cut ? (D.demo ? "Sebelum dipotong: satu rekaman menyambung" : "Sebelum diberi sekat") : "Sinyal mentah (raw)";
       if (s === "4.0") head.insertAdjacentHTML("afterend", `<div class="ps-table">${table()}</div>`);
       if (anak) {
         const i = URUTAN.indexOf(s);
@@ -571,6 +658,38 @@
       }
       const target = seriesFor(s);
       if (!st.paused) st.t = (st.t + dt * 0.8) % (target.length / fs);
+      if (pasangan()) {
+        const ks = ["EO", "EC"];
+        if (s.startsWith("3.")) {
+          if (s === "3.1") {
+            if (!st.paused) st.hannT += dt;
+            const c = ks.map(bersihK);
+            const total = Math.max(1, Math.floor(Math.min(...c.map((x) => x.y.length / x.fs)) - 2) + 1);
+            const n = Math.floor(st.hannT) % total, hal = Math.max(1, st.win - 1);
+            const from = Math.floor(n / hal) * hal;
+            pairView(cvRaw, ks.map(lajurMentah), from, n - from);
+            hannView(cvProc, null, c[0].y, c[0].fs, n, 0, total);
+            hannView(cvProc2, null, c[1].y, c[1].fs, n, 0, total);
+            return;
+          }
+          pairView(cvRaw, ks.map(lajurMentah), st.t);
+          if (s === "3.5") bergerView(cvProc, st.t);
+          else if (s !== "3.6") [cvProc, cvProc2].forEach((cv, j) => {
+            const k = ks[j], c = bersihK(k);
+            if (s === "3.2") welchView(cv, c.y, c.fs, k);
+            else if (s === "3.3") bandWaveView(cv, c.y, c.fs, st.t, k);
+            else tbrView(cv, c.y, c.fs, st.t, k, j === 1);
+          });
+          else if (!D.demo && !(D.topo_channels || []).length) {
+            const { ctx } = canvasCtx(cvProc, 60);
+            ctx.fillStyle = "#5B6472"; ctx.font = "600 12px Inter, sans-serif"; ctx.fillText("Peta topografi belum tersedia untuk data ini.", 12, 34);
+          }
+          return;
+        }
+        pairView(cvRaw, ks.map(lajurMentah), st.t);
+        pairView(cvProc, ks.map(lajurHasil), st.t);
+        return;
+      }
       if (s.startsWith("3.")) {
         if (s === "3.1") {
           if (!st.paused) st.hannT += dt;
@@ -591,7 +710,14 @@
         }
         return;
       }
-      wave(cvRaw, seriesFor(s === "raw" ? "raw" : "2.2"), fs, "#C62828", st.t, s !== "raw" && adaOtot() ? (s === "2.2" ? "noise" : "abu") : null);
+      if (sampleFor(D, st.key)) wave(cvRaw, seriesFor(s === "raw" ? "raw" : "2.2"), fs, "#C62828", st.t, s !== "raw" && adaOtot() ? (s === "2.2" ? "noise" : "abu") : null);
+      else {
+        const { ctx, w } = canvasCtx(cvRaw, 90);
+        ctx.fillStyle = "#F4F5F9"; ctx.fillRect(8, 8, w - 16, 74);
+        ctx.fillStyle = "#5B6472"; ctx.font = "600 12px Inter, sans-serif";
+        ctx.fillText(`Rekaman mentah ${NAMA[st.key].toLowerCase()} tidak tersimpan di data bawaan web.`, 20, 40, w - 40);
+        ctx.fillText("Klik “Upload data anak” untuk menampilkannya.", 20, 62, w - 40);
+      }
       if (s === "raw") return;
       let ys = target;
       if (st.prev && st.morph < 1 && st.prev.length === target.length) {
@@ -600,7 +726,7 @@
       }
       const color = ["raw", "2.2"].includes(s) ? "#C62828" : ["2.3", "2.4", "2.5"].includes(s) ? "#2F7DE1" : "#1E8E5A";
       const g = wave(cvProc, ys, fs, s === "2.2" ? "#1E8E5A" : color, st.t, s !== "raw" && adaOtot() ? "cut" : null);
-      if (s === "2.7") windowsOverlay(g, ys, fs);
+      if (s === "2.7") windowsOverlay(g, ys, fs, st.key);
     }
 
     { const tl = timeline(); st.tl = tl ? tl.from : 0; }

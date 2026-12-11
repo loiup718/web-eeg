@@ -149,7 +149,7 @@
           <tbody>${rows}</tbody>
         </table>
       </div>
-      <div class="hit-box" style="margin-top:8px">🧮 ${esc(S.meta.contoh_pita)}</div>
+      <div class="hit-box" style="margin-top:8px">🧮 Contoh data asli sub-NDARZT957CWG (mata tertutup, frontal, Δf = 0,5 Hz): theta berisi 8 titik (4,0–7,5 Hz), jumlahnya 6,463 → 6,463 × 0,5 = 3,231 µV². Daya total 1–40 Hz = 26,741 µV² → theta relatif = 3,231 / 26,741 × 100 = 12,1%. Beta = 2,309 µV² → TBR = 3,231 / 2,309 = 1,40. Batas bawah pita ikut dihitung, batas atas tidak (8 Hz masuk alfa).</div>
     `;
   }
 
@@ -473,7 +473,7 @@
 
     const host = $("#page-alur");
     const anakData = S.subjectData && !S.subjectData.demo ? S.subjectData : null;
-    const alurData = (S.alurSumber !== "sim" && anakData) || S.alurDemoData || S.subjectData;
+    const alurData = alurSd();
     const pakaiAnak = !!anakData && alurData === anakData;
     const alurKondisi = ["EC", "VID", "TASK"].includes(S.alurKondisi) ? S.alurKondisi : "EC";
     S.alurKondisi = alurKondisi;
@@ -522,7 +522,6 @@
       </div>
       <div id="alur-upload-msg" class="card soft-warn hidden" style="padding:10px 14px"></div>
       <div id="alur-live-compare"></div>
-      ${pakaiAnak ? `<div class="card soft-warn" style="padding:10px 14px;font-size:13px">Grafik sinyal di atas memakai data <b>${esc(anakData.sid)}</b>. Angka contoh hitung dan grafik di kartu penjelasan di bawah masih memakai <b>data simulasi belajar</b>.</div>` : ""}
 
       <div class="alur-layout">
         <div class="alur-diagram" id="alur-diagram"></div>
@@ -646,6 +645,21 @@
     }
   }
 
+  function alurSd() {
+    const anakData = S.subjectData && !S.subjectData.demo ? S.subjectData : null;
+    return (S.alurSumber !== "sim" && anakData) || S.alurDemoData || S.subjectData;
+  }
+
+  // Langkah yang tidak dihitung browser memakai grafik anak contoh bawaan (data asli).
+  const LANGKAH_BAWAAN = ["2.2", "2.3", "2.4", "2.5", "2.6", "2.7"];
+  function sdUntukKartu() {
+    const d = alurSd();
+    if (!d?.uploaded || !S.realData) return d;
+    const steps = { ...d.alur.steps };
+    LANGKAH_BAWAAN.forEach((k) => { steps[k] = S.realData.alur.steps[k]; });
+    return { ...d, alur: { ...d.alur, steps } };
+  }
+
   function renderAlurStageDetail() {
     const M = S.meta;
     const i = S.alurStage;
@@ -653,7 +667,7 @@
     const det = $("#alur-detail");
     if (!det) return;
     const ls = b.langkah;
-    const sd = S.alurDemoData || S.subjectData;
+    const sd = sdUntukKartu();
     const gd = S.groupData?.ok && S.groupData?.stat_ready !== false ? S.groupData : null;
     const stepsMap = sd?.alur?.steps || {};
 
@@ -846,11 +860,11 @@ Penurunan alfa oksipital (%) = (α_tutup − α_buka) / α_tutup × 100%  (&gt; 
         </div>
         ${s35 ? `<div class="hit-box">${esc(s35.hit)}</div><canvas class="anim-canvas" id="cv-alur-35"></canvas><div class="arti-box"><div class="arti-box-title">🔎 Arti Gambar</div>${s35.arti.map((x) => `<p style="margin:3px 0">${esc(x)}</p>`).join("")}</div>` : ""}
       `);
-      html += stepShell("3.6", s36 ? `
+      html += stepShell("3.6", sd?.demo && s36 ? `
         <div class="hit-box">${esc(s36.hit)}</div>
-        <img src="${S.staticMode && sd?.demo ? "./data/topo_demo_alur.png" : getTopoSrc(S.alurRoi, "alur")}" alt="Topomap Alfa & TBR" style="width:100%;border-radius:10px;border:1px solid var(--line)" />
+        <img src="${S.staticMode ? "./data/topo_demo_alur.png" : getTopoSrc(S.alurRoi, "alur")}" alt="Topomap Alfa & TBR" style="width:100%;border-radius:10px;border:1px solid var(--line)" />
         <div class="arti-box"><div class="arti-box-title">🔎 Arti Gambar</div>Baris atas: alfa relatif (%) di keempat kondisi. Baris bawah: TBR per kanal dengan skala warna sama per baris.</div>
-      ` : `<div class="card soft-warn">Muat data anak untuk melihat peta topografi per kanal.</div>`);
+      ` : `${s36 ? `<div class="hit-box">${esc(s36.hit)}</div>` : ""}<div class="card soft-warn">Gambar peta kepala penuh belum tersedia untuk data anak asli di web ini. Nilai asli per kanal frontal ada di tabel pada panel sinyal di atas.</div>`);
     }
 
     if (b.kode === "statistik") {
@@ -940,7 +954,13 @@ Penurunan alfa oksipital (%) = (α_tutup − α_buka) / α_tutup × 100%  (&gt; 
     if (stepCard && EEGRumus.has(S.alurTarget)) {
       $$(".formula-box", stepCard).forEach((el) => el.remove());
       if (!S.alurTarget.startsWith("4.")) $$(":scope > .hit-box", stepCard).forEach((el) => el.remove());
-      $(".step-readable", stepCard).insertAdjacentHTML("afterend", EEGRumus.card(S.alurTarget, gd));
+      $(".step-readable", stepCard).insertAdjacentHTML("afterend", EEGRumus.card(S.alurTarget, gd, sd));
+    }
+    if (stepCard) {
+      $(".step-readable", stepCard).insertAdjacentHTML("afterend", EEGTeori.card(S.alurTarget));
+      if (sd?.uploaded && LANGKAH_BAWAAN.includes(S.alurTarget)) $(".teori-card", stepCard).insertAdjacentHTML("afterend", `<div class="card soft-warn" style="padding:10px 14px;font-size:13px">Grafik dan tulisan "Arti Gambar" di kartu ini berasal dari anak contoh <b>${esc(S.realData.sid)}</b> (data asli), karena pengolahan di browser tidak menyimpan grafik langkah ini untuk data upload.</div>`);
+      $$(".anim-box, [id^='anim-lab-']", stepCard).forEach((el) => el.insertAdjacentHTML("beforebegin", `<div style="font-size:12px;color:var(--muted);margin-top:10px">Animasi berikut adalah <b>ilustrasi cara kerja</b>, bukan sinyal anak.</div>`));
+      if (S.alurTarget.startsWith("4.") && gd && isSimGroup(gd)) $(".step-readable", stepCard).insertAdjacentHTML("afterend", `<div class="card soft-warn" style="padding:10px 14px;font-size:13px">Angka kelompok di langkah ini masih <b>data simulasi</b>, karena web belum punya hasil banyak anak asli. Muat file Excel hasil kelompok di menu <b>Hasil Kelompok</b> untuk menggantinya.</div>`);
     }
     bindGlossary(det);
     if (b.kode === "input" && $("#ds-btn-scan", det)) bindDatasetSectionEvents(det);
@@ -2597,6 +2617,7 @@ Penurunan alfa oksipital (%) = (α_tutup − α_buka) / α_tutup × 100%  (&gt; 
           const hasReal = (S.meta.state?.subjects || []).some((s) => s.sid === "sub-NDARZT957CWG");
           if (hasReal) {
             S.subjectData = await api(`./api/subject-view?roi=${encodeURIComponent(S.meta.roi[0])}`);
+            S.realData = S.subjectData?.demo ? null : S.subjectData;
           } else {
             await loadDemoSubject();
           }
