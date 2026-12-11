@@ -378,7 +378,7 @@
 
     function tabelKanal() {
       const keys = ["EC", "EO", "VID", "TASK"];
-      const baris = (judul, f) => (D.topo_channels || []).filter((c) => ["E11", "E24", "E124", "Fz", "F3", "F4"].includes(c.ch)).map((c) => `<tr><td><b>${c.nm10} (${c.ch})</b></td><td>${judul}</td>${keys.map((k) => `<td>${fmt(c[f][k], 2)}</td>`).join("")}</tr>`).join("");
+      const baris = (judul, f) => (D.topo_channels || []).map((c) => `<tr><td><b>${c.nm10} (${c.ch})</b></td><td>${judul}</td>${keys.map((k) => `<td>${fmt(c[f][k], 2)}</td>`).join("")}</tr>`).join("");
       return `<div class="table-wrap"><table class="data-table"><thead><tr><th>Kanal</th><th>Ukuran</th>${keys.map((k) => `<th>${NAMA[k]}</th>`).join("")}</tr></thead><tbody>${baris("Alfa relatif (%)", "alpha_rel")}${baris("TBR", "tbr")}</tbody></table></div>`;
     }
 
@@ -404,14 +404,6 @@
         ctx.strokeStyle = WARNA[k]; ctx.lineWidth = 1.3; ctx.beginPath();
         for (let i = 0; i < N; i++) { const x = padL + (i / (N - 1)) * gw, y = mid - ((sg.y[i0 + i] || 0) / vmax) * 60; i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
         ctx.stroke();
-        // Penunjuk merah bergerak melintasi cuplikan 8 detik agar aliran waktu mudah diikuti.
-        const posisi = (st.t2 % win) / win;
-        const ix = Math.min(N - 1, Math.floor(posisi * N));
-        const px = padL + posisi * gw;
-        const py = mid - ((sg.y[i0 + ix] || 0) / vmax) * 60;
-        ctx.strokeStyle = "#E04F39"; ctx.lineWidth = 2;
-        ctx.beginPath(); ctx.moveTo(px, top + 24); ctx.lineTo(px, top + 146); ctx.stroke();
-        ctx.fillStyle = "#E04F39"; ctx.beginPath(); ctx.arc(px, py, 4, 0, Math.PI * 2); ctx.fill();
         (sg.bnd || []).forEach((b) => {
           if (b <= t0 || b >= t0 + win) return;
           const x = padL + ((b - t0) / win) * gw;
@@ -551,7 +543,7 @@
       let note = KET[s] || "";
       if (!hasSample && s !== "4.0" && !s.startsWith("3.")) note = "Rekaman mentah untuk kondisi ini tidak tersimpan di data web; yang tampil hanya hasil akhirnya (bersih). " + (cut ? note : "");
       if (cut && !D.demo) note += D.alur?.kontinu ? " Grafik ini memakai rekaman anak yang diupload (sudah difilter), termasuk bagian transisinya." : " Data bawaan ini hanya menyimpan potongan bersih, jadi sinyal di jeda transisi dikosongkan.";
-      if (cut && st.key === "EC") note += " Di bawahnya: potongan mata terbuka dan mata tertutup ditampilkan terpisah dengan skala yang sama. Penunjuk merah bergerak menelusuri sinyal yang sudah diolah.";
+      if (cut && st.key === "EC") note += " Di bawahnya: potongan mata terbuka dan mata tertutup ditampilkan terpisah dengan skala yang sama (sinyal sudah diolah).";
       if (!D.demo && s === "2.2") note = "Data anak asli tidak ditambahi noise buatan. Deteksi otot memakai data 500 Hz sehingga tidak diperagakan di cuplikan ini; pilih sumber Simulasi belajar untuk melihat contoh noise otot.";
       if (cut && D.demo) note += " Sinyal di jeda transisi adalah ilustrasi.";
       if (!D.demo && st.key === "EC" && hasSample && !cut && !s.startsWith("3.") && s !== "4.0") note += ` Contoh 8 detik ini dari blok ${String(sampleFor(D, st.key).kondisi).toLowerCase()}.`;
@@ -562,7 +554,7 @@
         if (!D.demo && !sampleK("EC")) note += " Data bawaan hanya menyimpan contoh mentah dan tahap antara untuk mata terbuka. Lajur mata tertutup memakai hasil akhirnya; upload berkas anak untuk melihat semua tahapnya.";
         if (D.uploaded && ["2.2", "2.4", "2.6"].includes(s)) note += " Pengolahan di browser tidak menjalankan langkah ini, jadi bentuk sinyalnya tidak berubah.";
       }
-      if (!D.demo && s === "3.6") note = "Peta dan nilai per kanal dihitung dari seluruh rekaman anak ini. Hidung di atas; klik kepala untuk melihat nilai kanal terdekat.";
+      if (!D.demo && s === "3.6") note = "Nilai alfa relatif dan TBR tiap kanal frontal, dihitung dari seluruh rekaman anak ini.";
       if (adaOtot() && s === "2.2") note += " Noise otot di contoh ini sengaja ditambahkan (buatan) untuk latihan membedakan.";
       if (adaOtot() && ["2.3", "2.4", "2.5", "2.6"].includes(s)) note += " Bagian otot yang ditandai di 2.2 tetap dikeluarkan.";
       cap.textContent = note;
@@ -575,10 +567,7 @@
       q(".ps-l1").classList.toggle("hidden", !dua);
       q(".ps-l2").classList.toggle("hidden", !dua);
       cvProc2.classList.toggle("hidden", !dua);
-      if (kanal) {
-        head.insertAdjacentHTML("afterend", `<div class="ps-table"><canvas class="anim-canvas ps-peta"></canvas>${tabelKanal()}</div>`);
-        EEGTopo.draw(q(".ps-peta"), D.topo_channels, (t) => (cap.textContent = t));
-      }
+      if (kanal) head.insertAdjacentHTML("afterend", `<div class="ps-table">${tabelKanal()}</div>`);
       cvProc.classList.toggle("hidden", s === "raw" || s === "4.0" || kanal || (s === "3.6" && D.demo));
       q(".ps-input-note").classList.toggle("hidden", s !== "raw");
       const topo = q(".ps-topo");

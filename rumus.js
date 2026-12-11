@@ -1,7 +1,7 @@
 /**
  * rumus.js — Kartu "Rumus dan alasan memakainya" + contoh hitung.
- * Contoh tahap 2–3 memakai data peserta bawaan atau data anak yang diunggah.
- * Tahap 4 dihitung dari data kelompok yang sedang dimuat.
+ * Angka tahap 2–3 berasal dari data simulasi belajar (data/demo.json).
+ * Angka tahap 4 dihitung langsung dari data kelompok yang sedang dimuat.
  */
 (function () {
   // ---------- pembantu MathML ----------
