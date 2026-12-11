@@ -290,7 +290,12 @@
       const clean = take(r.roiClean, r.fs2, cleanStep);
       return { fs: 125, kondisi: label, raw_with_dc: withDc, raw: withDc.map((v) => +(v - mean).toFixed(2)), filt: take(r.roiFilt, r.fs2, cleanStep), pre_ica: clean, clean };
     };
-    const byCond = { EC: sample(recs.rest, "EC", "Mata tertutup"), VID: sample(recs.video, "VID", "Video"), TASK: sample(recs.task, "TASK", "Tugas kognitif") };
+    const byCond = {
+      EC: sample(recs.rest, "EC", "Mata tertutup"),
+      EO: sample(recs.rest, "EO", "Mata terbuka"),
+      VID: sample(recs.video, "VID", "Menonton video"),
+      TASK: sample(recs.task, "TASK", "Tugas kognitif"),
+    };
     const tl = (r, ks) => ({ tmax: r.roiClean.length / r.fs2, segs: Object.fromEntries(ks.map((k) => [k, segsByKey[k]])) });
 
     return {
@@ -304,10 +309,6 @@
       },
       alur: {
         compare_samples: byCond.EC, compare_samples_by_condition: byCond,
-        kontinu: Object.fromEntries([["EC", recs.rest], ["VID", recs.video], ["TASK", recs.task]].map(([k, r]) => {
-          const step = Math.max(1, Math.round(r.fs2 / 125));
-          return [k, { fs: r.fs2 / step, y: Array.from({ length: Math.floor(r.roiClean.length / step) }, (_, i) => +r.roiClean[i * step].toFixed(2)) }];
-        })),
         steps: {
           "1.4": { timeline: { rest: tl(recs.rest, ["EO", "EC"]), VID: tl(recs.video, ["VID"]), TASK: tl(recs.task, ["TASK"]) } },
           "2.0": { rows: [recs.rest, recs.video, recs.task].map((r) => ({ ambang: r.T.toFixed(1) })) },

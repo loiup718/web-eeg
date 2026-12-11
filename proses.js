@@ -3,7 +3,7 @@
  * Dipakai di Alur Analisis dan Analisis per Anak.
  */
 (function () {
-  const KONDISI = [["EC", "RestingState"], ["VID", "Menonton video"], ["TASK", "Tugas kognitif"]];
+  const KONDISI = [["EC", "Mata tertutup"], ["EO", "Mata terbuka"], ["VID", "Menonton video"], ["TASK", "Tugas kognitif"]];
   const WARNA = { EC: "#7C5CD6", EO: "#2F7DE1", VID: "#E8912D", TASK: "#2BA66B" };
   const NAMA = { EC: "Mata tertutup", EO: "Mata terbuka", VID: "Video", TASK: "Tugas" };
   const URUTAN = ["raw", "2.1", "2.2", "2.3", "2.4", "2.5", "2.6", "2.7", "3.1", "3.3", "4.0"];
@@ -12,7 +12,7 @@
     "2.5": "Referensi rata-rata", "2.6": "ICA buang kedipan", "2.7": "Jendela 2 detik", "3.1": "Jendela Hann & spektrum", "3.2": "Rata-rata spektrum (Welch)", "3.3": "Daya pita", "3.4": "Rasio theta/beta", "3.5": "Gelombang alfa & efek Berger", "3.6": "Peta topografi", "4.0": "Hasil akhir anak ini",
   };
   const KET = {
-    raw: "Gelombang di atas adalah cuplikan rekaman mentah. Garis dasar dan noise masih tampak karena sinyal belum melalui preprocessing.",
+    raw: "Rekaman apa adanya: garis dasar masih bergeser jauh dari 0 µV, bercampur drift, listrik, kedipan, dan otot.",
     "2.1": "Garis tegak = instruksi. Arsir merah = 1 detik transisi yang dibuang. Blok berwarna = bagian yang dipakai.",
     "2.2": "Atas: noise otot (arsir oranye) berupa getaran sangat rapat, tajam, dan tiba-tiba, beda dari gelombang otak di sekitarnya. Bawah: bagian itu terdeteksi lalu dikeluarkan (kosong), sisanya dipakai.",
     "2.3": "Setelah band-pass 1–40 Hz: pergeseran garis dasar dan noise frekuensi tinggi hilang.",
@@ -20,7 +20,7 @@
     "2.5": "Referensi rata-rata semua kanal dan resample ke 250 Hz.",
     "2.6": "Komponen kedipan/gerak mata dibuang dengan ICA.",
     "2.7": "Sinyal dibagi jendela 2 detik. Hijau = dipakai, merah = terkena otot atau ptp melewati ambang T.",
-    "3.1": "Potongan 2 detik yang dipilih (arsir ungu) maju setiap 1 detik sehingga antarjendela bertumpang tindih 50%. Potongan dikali jendela Hann agar ujungnya mengecil ke nol, lalu diubah ke spektrum frekuensi.",
+    "3.1": "Potongan 2 detik (arsir ungu di atas, bergeser tiap 5 detik) dikali jendela Hann sehingga ujungnya mengecil ke nol, lalu diubah ke spektrum frekuensi.",
     "3.2": "Garis tipis = spektrum tiap jendela 2 detik dari sinyal di atas (masih naik-turun). Garis tebal = rata-ratanya, lebih stabil.",
     "3.3": "Sinyal bersih dipisah menjadi gelombang delta, theta, alfa, dan beta. Makin besar ayunannya, makin besar dayanya.",
     "3.4": "Dari sinyal bersih diambil gelombang theta dan beta (skala sama), lalu dayanya dibandingkan: TBR = theta / beta.",
@@ -96,7 +96,7 @@
     if (by) return by;
     const cs = D.alur?.compare_samples;
     if (!cs) return null;
-    const asli = { "Mata tertutup": "EC", "Mata terbuka": "EC", Video: "VID", "Tugas kognitif": "TASK" }[cs.kondisi] || "EC";
+    const asli = { "Mata tertutup": "EC", "Mata terbuka": "EO", Video: "VID", "Menonton video": "VID", "Tugas kognitif": "TASK" }[cs.kondisi] || "EC";
     return asli === key ? cs : null;
   }
 
@@ -109,13 +109,13 @@
     const id = container.id || "p";
     mount.owner = mount.owner || {};
     mount.owner[id] = my;
-    const st = { key: opts.cond || "EC", step: toStep(opts.step || "raw"), zoom: 1, win: 4, t: 0, tl: 0, paused: false, auto: false, autoT: 0, morph: 1, prev: null, hannT: 0, t2: 0 };
+    const st = { key: opts.cond || "EC", step: toStep(opts.step || "raw"), zoom: 1, win: 4, t: 0, tl: 0, paused: false, auto: false, autoT: 0, morph: 1, prev: null, hannT: 0 };
 
     container.innerHTML = `
       <div class="ps-box">
         <div class="ps-head">
           <div><div class="ps-title">Perbandingan Sinyal EEG: Mentah vs Hasil Olahan</div>
-          <div class="ps-src">Sinyal milik: <b>${D.demo ? "data simulasi belajar (bukan anak asli)" : D.sid + (D.uploaded ? " (dari upload)" : " (data asli)")}</b> · ${D.roi}</div></div>
+          <div class="ps-src">${D.demo ? "Data simulasi belajar" : "Data " + D.sid} · ${D.roi}</div></div>
           <div class="ps-seg" role="group" aria-label="Kondisi sinyal">${KONDISI.map(([k, n]) => `<button data-k="${k}">${n}</button>`).join("")}</div>
         </div>
         ${anak ? `<div class="ps-player"><button class="btn btn-sm btn-primary ps-auto">▶ Putar proses dari mentah</button><button class="btn btn-sm btn-soft ps-back">◀ Sebelumnya</button><button class="btn btn-sm btn-soft ps-next">Berikutnya ▶</button><div class="ps-track"><div></div></div></div>` : ""}
@@ -127,21 +127,22 @@
         <div class="ps-label raw">Sinyal mentah (raw)</div>
         <canvas class="anim-canvas ps-raw"></canvas>
         <div class="ps-label proc"></div>
-        <div class="card soft-warn ps-input-note hidden" style="margin:0 0 10px">
-          <b>Tahap Input belum mengolah sinyal.</b><br>
-          Pada subbab 1.1–1.4, aplikasi membaca sumber data, aturan seleksi, berkas, dan penanda waktu. Gelombang masih sama dengan rekaman mentah. Filter dan pembersihan sinyal baru dimulai pada Tahap 2.
-        </div>
         <canvas class="anim-canvas ps-proc"></canvas>
+        <div class="ps-resting-overview hidden">
+          <div class="ps-label" style="color:#1B2559">Hasil potongan Resting State · mata terbuka dan mata tertutup</div>
+          <canvas class="anim-canvas ps-rest-pair"></canvas>
+          <div class="ps-cap">Garis putus-putus menandai batas antarblok hasil potongan. Sinyal di sini adalah rangkaian bersih yang sudah dipotong dan disambungkan.</div>
+        </div>
         <img class="ps-topo hidden" alt="Peta topografi alfa dan TBR di empat kondisi" style="width:100%;border-radius:10px;border:1px solid var(--line)">
         <div class="ps-overview hidden"><input type="range" class="slider ps-scrub" min="0" max="100" step="0.5" value="0" aria-label="Geser waktu"></div>
-        <div class="ps-split hidden"><div class="ps-label" style="color:#1B2559">Sesudah dipotong: mata terbuka vs mata tertutup</div><canvas class="anim-canvas ps-eoec"></canvas></div>
         <div class="ps-cap"></div>
       </div>`;
 
     const q = (s) => container.querySelector(s);
-    const cvSplit = q(".ps-eoec"), cvRaw = q(".ps-raw"), cvProc = q(".ps-proc"), head = q(".ps-label.proc"), cap = q(".ps-cap"), scrub = q(".ps-scrub");
+    const cvRaw = q(".ps-raw"), cvProc = q(".ps-proc"), cvRestPair = q(".ps-rest-pair"), head = q(".ps-label.proc"), cap = q(".ps-cap"), scrub = q(".ps-scrub");
 
     // ---------- data ----------
+    // Noise buatan hanya boleh muncul pada data simulasi, tidak pada sinyal peserta asli.
     const adaOtot = () => !!D.demo && !!sampleFor(D, st.key);
     const cache = {};
     const memo = (k, fn) => cache[k] || (cache[k] = fn());
@@ -160,7 +161,7 @@
 
     function timeline() {
       const tl = D.alur?.steps?.["1.4"]?.timeline;
-      const group = st.key === "EC" ? tl?.rest : tl?.[st.key];
+      const group = ["EC", "EO"].includes(st.key) ? tl?.rest : tl?.[st.key];
       if (!group) return null;
       const blocks = [];
       Object.entries(group.segs).forEach(([k, segs]) => {
@@ -264,8 +265,6 @@
       const valueAt = (t) => {
         const b = tl.blocks.find((x) => t >= x.a && t < x.b);
         if (b) { const sg = clean[b.k]; return { v: sg.y[Math.floor((b.off + t - b.a) * sg.fs)] ?? 0, b }; }
-        const k = D.alur?.kontinu?.[st.key];
-        if (k) return { v: k.y[Math.floor(t * k.fs)] ?? null, b: null };
         if (D.demo && s) return { v: s.raw[Math.floor(t * s.fs) % s.raw.length] - rawMed, b: null };
         return { v: null, b: null };
       };
@@ -319,35 +318,40 @@
       for (let t = Math.ceil(t0 / 5) * 5; t < t0 + span - 1; t += 5) ctx.fillText(`${t} s`, X(t), h - 7);
     }
 
-    // Dua hasil potongan RestingState berdampingan, skala sama
-    function splitView(cv) {
-      const { ctx, w } = canvasCtx(cv, 300);
-      const keys = ["EO", "EC"], padL = 58, gw = w - padL - 8, win = 8;
-      const vmax = spread(keys.flatMap((k) => D.signals[k].y.slice(0, 4000))) / st.zoom;
-      const blok = D.alur?.steps?.["1.4"]?.timeline?.rest?.segs || {};
-      keys.forEach((k, j) => {
-        const sg = D.signals[k], top = j * 150, mid = top + 86, N = Math.floor(win * sg.fs);
-        const i0 = Math.floor(st.t2 * sg.fs) % Math.max(1, sg.y.length - N);
-        const t0 = i0 / sg.fs;
-        let sisa = t0, asli = null;
-        (blok[k] || []).some(([a, b], n) => { if (sisa < b - a) { asli = [n + 1, a + sisa]; return true; } sisa -= b - a; return false; });
-        ctx.fillStyle = WARNA[k] + "14"; ctx.fillRect(padL, top + 24, gw, 122);
-        ctx.fillStyle = WARNA[k]; ctx.font = "800 12px Inter, sans-serif";
-        ctx.fillText(`${NAMA[k]} · ${D.demo ? "simulasi" : D.sid}`, padL, top + 16);
-        ctx.fillStyle = "#5B6472"; ctx.font = "600 10px Inter, sans-serif";
-        if (asli) ctx.fillText(`blok ${asli[0]}, mulai detik ${fmt(asli[1])}`, w - 150, top + 16);
-        ctx.fillText(`+${fmt(vmax, 0)} µV`, 4, top + 34); ctx.fillText("0", 4, mid + 3); ctx.fillText(`−${fmt(vmax, 0)} µV`, 4, top + 142);
-        ctx.save(); ctx.beginPath(); ctx.rect(padL, top + 24, gw, 122); ctx.clip();
-        ctx.strokeStyle = WARNA[k]; ctx.lineWidth = 1.3; ctx.beginPath();
-        for (let i = 0; i < N; i++) { const x = padL + (i / (N - 1)) * gw, y = mid - ((sg.y[i0 + i] || 0) / vmax) * 60; i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
+    // Tampilkan kedua kondisi Resting State sekaligus di setiap subtahap
+    // preprocessing. Sinyal ini adalah hasil blok valid yang sudah disambungkan.
+    function drawRestingOverview() {
+      if (!cvRestPair || !st.step.startsWith("2.")) return;
+      const { ctx, w } = canvasCtx(cvRestPair, 330);
+      const keys = ["EO", "EC"], padL = 62, padR = 12, rowH = 155, gw = w - padL - padR;
+      keys.forEach((key, row) => {
+        const sig = D.signals[key];
+        if (!sig?.y?.length) return;
+        const top = row * rowH, y0 = top + 26, gh = 112, mid = y0 + gh / 2;
+        const sample = sig.y.filter((_, i) => i % 8 === 0).map(Math.abs).sort((a, b) => a - b);
+        const lim = Math.max(8, (sample[Math.floor(sample.length * 0.98)] || 8) * 1.15);
+        ctx.fillStyle = WARNA[key] + "12"; ctx.fillRect(padL, y0, gw, gh);
+        ctx.fillStyle = WARNA[key]; ctx.font = "800 12px Inter, sans-serif";
+        ctx.fillText(`${NAMA[key]} · ${Math.max(1, (sig.bnd || []).length + 1)} blok · ${fmt(sig.dur, 0)} s`, padL, top + 16);
+        ctx.strokeStyle = "#D8DDE7"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(padL, mid); ctx.lineTo(padL + gw, mid); ctx.stroke();
+        const xOf = (i) => padL + (i / Math.max(1, sig.y.length - 1)) * gw;
+        const stride = Math.max(1, Math.floor(sig.y.length / gw));
+        ctx.save(); ctx.beginPath(); ctx.rect(padL, y0, gw, gh); ctx.clip();
+        ctx.strokeStyle = WARNA[key]; ctx.lineWidth = 1.2; ctx.beginPath();
+        for (let i = 0; i < sig.y.length; i += stride) {
+          const x = xOf(i), y = mid - Math.max(-lim, Math.min(lim, sig.y[i])) / lim * (gh / 2);
+          i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+        }
         ctx.stroke();
-        (sg.bnd || []).forEach((b) => {
-          if (b <= t0 || b >= t0 + win) return;
-          const x = padL + ((b - t0) / win) * gw;
-          ctx.strokeStyle = "#111827"; ctx.setLineDash([5, 4]); ctx.beginPath(); ctx.moveTo(x, top + 24); ctx.lineTo(x, top + 146); ctx.stroke(); ctx.setLineDash([]);
-          ctx.fillStyle = "#111827"; ctx.fillText("sambungan blok", x + 4, top + 140);
+        (sig.bnd || []).forEach((sec) => {
+          const x = padL + (sec / Math.max(sig.dur, 1e-9)) * gw;
+          ctx.strokeStyle = "#111827"; ctx.lineWidth = 1; ctx.setLineDash([5, 4]);
+          ctx.beginPath(); ctx.moveTo(x, y0); ctx.lineTo(x, y0 + gh); ctx.stroke(); ctx.setLineDash([]);
         });
         ctx.restore();
+        ctx.fillStyle = "#5B6472"; ctx.font = "600 10px Inter, sans-serif";
+        ctx.fillText(`±${fmt(lim, 0)} µV`, 5, y0 + 10);
+        ctx.fillText("0 s", padL, top + 151); ctx.fillText(`${fmt(sig.dur, 0)} s`, padL + gw - 32, top + 151);
       });
     }
 
@@ -387,18 +391,18 @@
       ctx.stroke();
     }
 
-    function hannView(cv, top, ys, fs, pilih, geser, total) {
+    function hannView(cv, top, ys, fs, from, geser, total) {
       // tandai potongan 2 detik pada grafik atas
       const { ctx: c0, padL, gw, h: h0 } = top;
       c0.fillStyle = "rgba(124,92,214,.13)"; c0.fillRect(padL + gw * (geser / st.win), 8, gw * Math.min(1, 2 / st.win), h0 - 28);
 
       const { ctx, w } = canvasCtx(cv, 360);
-      const L = Math.round(2 * fs), i0 = Math.floor(pilih * fs);
+      const L = Math.round(2 * fs), i0 = Math.floor(from * fs);
       const seg = Array.from({ length: L }, (_, n) => ys[(i0 + n) % ys.length]);
       const mean = seg.reduce((a, b) => a + b, 0) / L;
       const hann = seg.map((v, n) => (v - mean) * (0.5 - 0.5 * Math.cos((2 * Math.PI * n) / L)));
       const vmax = peakOf([seg]), x0 = 58, g = w - x0 - 8, mid = 95;
-      ctx.fillStyle = "#7C5CD6"; ctx.font = "700 12px Inter, sans-serif"; ctx.fillText(`Potongan ${pilih + 1}/${total} × jendela Hann (abu = sebelum dikali)`, x0, 14);
+      ctx.fillStyle = "#7C5CD6"; ctx.font = "700 12px Inter, sans-serif"; ctx.fillText(`Potongan ${from + 1}/${total} × jendela Hann (abu = sebelum dikali)`, x0, 14);
       ctx.fillStyle = "#5B6472"; ctx.font = "600 10px Inter, sans-serif";
       ctx.fillText(`+${fmt(vmax, 0)} µV`, 4, 34); ctx.fillText("0", 4, mid + 3); ctx.fillText(`−${fmt(vmax, 0)} µV`, 4, 164);
       [[seg.map((v) => v - mean), "#B8BEC9", 1.2], [hann, "#7C5CD6", 1.9]].forEach(([arr, col, lw]) => {
@@ -472,13 +476,10 @@
       const cut = s === "2.1";
       const hasSample = !!sampleFor(D, st.key);
       container.querySelectorAll("[data-k]").forEach((b) => b.classList.toggle("active", b.dataset.k === st.key));
-      q(".ps-title").textContent = s === "raw" ? "Sinyal EEG pada Tahap Input" : "Perbandingan Sinyal EEG: Mentah vs Hasil Olahan";
-      head.textContent = s === "raw" ? "Belum ada hasil olahan pada tahap ini" : `${s.startsWith("3.") ? "Setelah diolah" : "Hasil olahan"} · ${s.match(/^[23]\./) ? s + " " : ""}${LABEL[s] || ""}`;
+      head.textContent = s === "raw" ? "Titik awal (belum diolah)" : `${s.startsWith("3.") ? "Setelah diolah" : "Hasil olahan"} · ${s.match(/^[23]\./) ? s + " " : ""}${LABEL[s] || ""}`;
       let note = KET[s] || "";
       if (!hasSample && s !== "4.0" && !s.startsWith("3.")) note = "Rekaman mentah untuk kondisi ini tidak tersimpan di data web; yang tampil hanya hasil akhirnya (bersih). " + (cut ? note : "");
-      if (cut && !D.demo) note += D.alur?.kontinu ? " Grafik ini memakai rekaman anak yang diupload (sudah difilter), termasuk bagian transisinya." : " Data bawaan ini hanya menyimpan potongan bersih, jadi sinyal di jeda transisi dikosongkan.";
-      if (cut && st.key === "EC") note += " Di bawahnya: potongan mata terbuka dan mata tertutup ditampilkan terpisah dengan skala yang sama (sinyal sudah diolah).";
-      if (!D.demo && s === "2.2") note = "Data anak asli tidak ditambahi noise buatan. Deteksi otot memakai data 500 Hz sehingga tidak diperagakan di cuplikan ini; pilih sumber Simulasi belajar untuk melihat contoh noise otot.";
+      if (cut && !D.demo) note += " Data ini hanya menyimpan potongan bersih, jadi sinyal di jeda transisi dikosongkan.";
       if (cut && D.demo) note += " Sinyal di jeda transisi adalah ilustrasi.";
       if (!D.demo && st.key === "EC" && hasSample && !cut && !s.startsWith("3.") && s !== "4.0") note += ` Contoh 8 detik ini dari blok ${String(sampleFor(D, st.key).kondisi).toLowerCase()}.`;
       if (D.uploaded && ["2.2", "2.4", "2.6"].includes(s)) note = "Pengolahan di browser tidak melakukan langkah ini (deteksi otot, interpolasi kanal, ICA), jadi bentuk sinyal tidak berubah.";
@@ -486,18 +487,20 @@
       if (adaOtot() && ["2.3", "2.4", "2.5", "2.6"].includes(s)) note += " Bagian otot yang ditandai di 2.2 tetap dikeluarkan.";
       cap.textContent = note;
       q(".ps-overview").classList.toggle("hidden", !cut);
-      q(".ps-split").classList.toggle("hidden", !(cut && st.key === "EC"));
+      q(".ps-resting-overview").classList.toggle("hidden", !s.startsWith("2."));
       q(".ps-winl").classList.toggle("hidden", cut || s === "4.0");
       q(".ps-table")?.remove();
-      cvProc.classList.toggle("hidden", s === "raw" || s === "4.0" || (s === "3.6" && D.demo));
-      q(".ps-input-note").classList.toggle("hidden", s !== "raw");
+      cvProc.classList.toggle("hidden", s === "4.0" || (s === "3.6" && D.demo));
       const topo = q(".ps-topo");
       topo.classList.toggle("hidden", !(s === "3.6" && D.demo));
       if (s === "3.6" && D.demo && !topo.getAttribute("src")) topo.src = "./data/topo_demo_alur.png";
       cvRaw.classList.toggle("hidden", s === "4.0");
       q(".ps-label.raw").classList.toggle("hidden", s === "4.0");
       q(".ps-label.raw").style.color = s.startsWith("3.") ? "#1E8E5A" : "";
-      q(".ps-label.raw").textContent = s.startsWith("3.") ? "Sebelum diolah: sinyal bersih dari 2.7" : cut ? (D.demo ? "Sebelum dipotong: satu rekaman menyambung" : "Sebelum diberi sekat") : hasSample ? "Sinyal mentah (raw)" : "Sinyal bersih";
+      q(".ps-label.raw").textContent = s.startsWith("3.") ? "Sebelum diolah: sinyal bersih dari 2.7" : cut ? (D.demo ? "Sebelum dipotong: satu rekaman menyambung" : "Sebelum diberi sekat") : hasSample ? "Sinyal mentah (raw)" : "Cuplikan sinyal mentah belum tersedia untuk kondisi ini";
+      if (!D.demo && s === "2.2") note = "Deteksi otot menandai waktu yang tercemar artefak; langkah ini belum memfilter sinyal EEG. Karena itu bentuk gelombang tahap 2.2 masih menyerupai masukan. Panel tambahan menampilkan hasil potongan Resting State mata terbuka dan tertutup sebagai contoh hasil pemotongan tahap 2.1.";
+      cap.textContent = note;
+      requestAnimationFrame(drawRestingOverview);
       if (s === "4.0") head.insertAdjacentHTML("afterend", `<div class="ps-table">${table()}</div>`);
       if (anak) {
         const i = URUTAN.indexOf(s);
@@ -565,9 +568,7 @@
           st.tl = tl.from + ((st.tl - tl.from + dt * 3) % room);
           scrub.value = ((st.tl - tl.from) / room) * 100;
         }
-        cutView(cvRaw, false); cutView(cvProc, true);
-        if (st.key === "EC") { if (!st.paused) st.t2 += dt * 0.8; splitView(cvSplit); }
-        return;
+        cutView(cvRaw, false); cutView(cvProc, true); return;
       }
       const target = seriesFor(s);
       if (!st.paused) st.t = (st.t + dt * 0.8) % (target.length / fs);
@@ -575,7 +576,7 @@
         if (s === "3.1") {
           if (!st.paused) st.hannT += dt;
           const total = Math.max(1, Math.floor(target.length / fs - 2) + 1);
-          const k = Math.floor(st.hannT) % total, hal = Math.max(1, st.win - 1);
+          const k = Math.floor(st.hannT / 5) % total, hal = Math.max(1, st.win - 1);
           const from = Math.floor(k / hal) * hal;
           hannView(cvProc, wave(cvRaw, target, fs, "#1E8E5A", from), target, fs, k, k - from, total);
           return;
@@ -592,7 +593,6 @@
         return;
       }
       wave(cvRaw, seriesFor(s === "raw" ? "raw" : "2.2"), fs, "#C62828", st.t, s !== "raw" && adaOtot() ? (s === "2.2" ? "noise" : "abu") : null);
-      if (s === "raw") return;
       let ys = target;
       if (st.prev && st.morph < 1 && st.prev.length === target.length) {
         const a = st.morph * st.morph * (3 - 2 * st.morph);
