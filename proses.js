@@ -378,7 +378,7 @@
 
     function tabelKanal() {
       const keys = ["EC", "EO", "VID", "TASK"];
-      const baris = (judul, f) => (D.topo_channels || []).map((c) => `<tr><td><b>${c.nm10} (${c.ch})</b></td><td>${judul}</td>${keys.map((k) => `<td>${fmt(c[f][k], 2)}</td>`).join("")}</tr>`).join("");
+      const baris = (judul, f) => (D.topo_channels || []).filter((c) => ["E11", "E24", "E124", "Fz", "F3", "F4"].includes(c.ch)).map((c) => `<tr><td><b>${c.nm10} (${c.ch})</b></td><td>${judul}</td>${keys.map((k) => `<td>${fmt(c[f][k], 2)}</td>`).join("")}</tr>`).join("");
       return `<div class="table-wrap"><table class="data-table"><thead><tr><th>Kanal</th><th>Ukuran</th>${keys.map((k) => `<th>${NAMA[k]}</th>`).join("")}</tr></thead><tbody>${baris("Alfa relatif (%)", "alpha_rel")}${baris("TBR", "tbr")}</tbody></table></div>`;
     }
 
@@ -562,7 +562,7 @@
         if (!D.demo && !sampleK("EC")) note += " Data bawaan hanya menyimpan contoh mentah dan tahap antara untuk mata terbuka. Lajur mata tertutup memakai hasil akhirnya; upload berkas anak untuk melihat semua tahapnya.";
         if (D.uploaded && ["2.2", "2.4", "2.6"].includes(s)) note += " Pengolahan di browser tidak menjalankan langkah ini, jadi bentuk sinyalnya tidak berubah.";
       }
-      if (!D.demo && s === "3.6") note = "Nilai alfa relatif dan TBR tiap kanal frontal, dihitung dari seluruh rekaman anak ini.";
+      if (!D.demo && s === "3.6") note = "Peta dan nilai per kanal dihitung dari seluruh rekaman anak ini. Hidung di atas; klik kepala untuk melihat nilai kanal terdekat.";
       if (adaOtot() && s === "2.2") note += " Noise otot di contoh ini sengaja ditambahkan (buatan) untuk latihan membedakan.";
       if (adaOtot() && ["2.3", "2.4", "2.5", "2.6"].includes(s)) note += " Bagian otot yang ditandai di 2.2 tetap dikeluarkan.";
       cap.textContent = note;
@@ -575,7 +575,10 @@
       q(".ps-l1").classList.toggle("hidden", !dua);
       q(".ps-l2").classList.toggle("hidden", !dua);
       cvProc2.classList.toggle("hidden", !dua);
-      if (kanal) head.insertAdjacentHTML("afterend", `<div class="ps-table">${tabelKanal()}</div>`);
+      if (kanal) {
+        head.insertAdjacentHTML("afterend", `<div class="ps-table"><canvas class="anim-canvas ps-peta"></canvas>${tabelKanal()}</div>`);
+        EEGTopo.draw(q(".ps-peta"), D.topo_channels, (t) => (cap.textContent = t));
+      }
       cvProc.classList.toggle("hidden", s === "raw" || s === "4.0" || kanal || (s === "3.6" && D.demo));
       q(".ps-input-note").classList.toggle("hidden", s !== "raw");
       const topo = q(".ps-topo");

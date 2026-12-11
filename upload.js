@@ -8,6 +8,8 @@
   const FREQ = Array.from({ length: 79 }, (_, i) => 1 + i * 0.5);
   const fmt = (v, d = 1) => (Number.isFinite(v) ? v.toFixed(d).replace(".", ",") : "–");
   const jeda = () => new Promise((r) => setTimeout(r, 20));
+  // Posisi 91 elektroda (x ke kanan, y ke depan) untuk peta topografi
+  const POSISI = {"E2":[0.0481,0.0635],"E3":[0.0319,0.0675],"E4":[0.0223,0.0613],"E5":[0.0109,0.0486],"E6":[0.0,0.0344],"E7":[-0.0085,0.0185],"E9":[0.0242,0.0829],"E10":[0.0152,0.0769],"E11":[0.0,0.0681],"E12":[-0.0109,0.0486],"E13":[-0.0173,0.0304],"E15":[0.0,0.0839],"E16":[0.0,0.0804],"E18":[-0.0152,0.0769],"E19":[-0.0223,0.0613],"E20":[-0.0286,0.0445],"E22":[-0.0242,0.0829],"E23":[-0.0319,0.0675],"E24":[-0.0348,0.0523],"E26":[-0.0481,0.0635],"E27":[-0.0462,0.0487],"E28":[-0.0424,0.0373],"E29":[-0.0347,0.0261],"E30":[-0.0261,0.014],"E31":[-0.0135,0.003],"E33":[-0.0584,0.0397],"E34":[-0.0551,0.028],"E35":[-0.0482,0.0168],"E36":[-0.0396,0.0086],"E37":[-0.0275,-0.0033],"E39":[-0.0658,0.0095],"E40":[-0.0594,0.0042],"E41":[-0.052,-0.0005],"E42":[-0.0434,-0.0106],"E45":[-0.0652,-0.0146],"E46":[-0.0581,-0.0141],"E47":[-0.0511,-0.0175],"E50":[-0.0591,-0.0326],"E51":[-0.0516,-0.0322],"E52":[-0.0434,-0.0276],"E53":[-0.0299,-0.0218],"E54":[-0.0158,-0.0161],"E55":[0.0,-0.0068],"E58":[-0.0519,-0.0468],"E59":[-0.0406,-0.0455],"E60":[-0.0303,-0.0385],"E61":[-0.0167,-0.0319],"E62":[0.0,-0.0412],"E65":[-0.0398,-0.0595],"E66":[-0.028,-0.0547],"E67":[-0.0136,-0.0482],"E70":[-0.0234,-0.0706],"E71":[-0.0109,-0.0603],"E72":[0.0,-0.0526],"E75":[0.0,-0.0728],"E76":[0.0109,-0.0603],"E77":[0.0136,-0.0482],"E78":[0.0167,-0.0319],"E79":[0.0158,-0.0161],"E80":[0.0135,0.003],"E83":[0.0234,-0.0706],"E84":[0.028,-0.0547],"E85":[0.0303,-0.0385],"E86":[0.0299,-0.0218],"E87":[0.0275,-0.0033],"E90":[0.0398,-0.0595],"E91":[0.0406,-0.0455],"E92":[0.0434,-0.0276],"E93":[0.0434,-0.0106],"E96":[0.0519,-0.0468],"E97":[0.0516,-0.0322],"E98":[0.0511,-0.0175],"E101":[0.0591,-0.0326],"E102":[0.0581,-0.0141],"E103":[0.052,-0.0005],"E104":[0.0396,0.0086],"E105":[0.0261,0.014],"E106":[0.0085,0.0185],"E108":[0.0652,-0.0146],"E109":[0.0594,0.0042],"E110":[0.0482,0.0168],"E111":[0.0347,0.0261],"E112":[0.0173,0.0304],"E115":[0.0658,0.0095],"E116":[0.0551,0.028],"E117":[0.0424,0.0373],"E118":[0.0286,0.0445],"E122":[0.0584,0.0397],"E123":[0.0462,0.0487],"E124":[0.0348,0.0523],"Cz":[0.0,0.008]};
 
   // ---------- pembaca MAT v5 ----------
   async function inflate(bytes) {
@@ -229,7 +231,23 @@
       si, ref: ref[si], nilai: used.map((c) => data[si * nch + c]),
       medPtp: mp, madPtp: median(p.map((v) => Math.abs(v - mp))),
     };
-    return { role, fs, fs2, segs, wins, L, T, roiRaw, roiClean, roiFilt, alpha, frontCh, occCh, nBad: nch - nGood, info };
+    say(`Menghitung peta kepala ${role} …`);
+    const peta = {};
+    const jumlah = (p, lo, hi) => FREQ.reduce((s, f, i) => (f >= lo && f < hi ? s + p[i] : s), 0);
+    let hitung = 0;
+    for (let c = 0; c < nch; c++) {
+      const nm = labels[c];
+      if (!POSISI[nm] || !good[c]) continue;
+      const x = prep(c).clean;
+      peta[nm] = wins.map((w) => {
+        if (!w.ok) return null;
+        const p = psd(x, w.i, L, fs2);
+        return [jumlah(p, 4, 8), jumlah(p, 8, 13), jumlah(p, 13, 30), jumlah(p, 1, 40)];
+      });
+      if (++hitung % 6 === 0) await jeda();
+    }
+
+    return { peta, role, fs, fs2, segs, wins, L, T, roiRaw, roiClean, roiFilt, alpha, frontCh, occCh, nBad: nch - nGood, info };
   }
 
   // spektrum rata-rata satu kondisi, memakai N jendela bersih pertama
@@ -312,11 +330,7 @@
     return {
       contoh,
       ok: true, sid, demo: false, uploaded: true, roi, f: FREQ, signals, spectra,
-      topo_channels: recs.rest.info.nama.map((ch, j) => {
-        const per = (k) => { const p = specs[k].per[j]; const j2 = (lo, hi) => FREQ.reduce((s, f, i) => (f >= lo && f < hi ? s + p[i] : s), 0); return { a: (j2(8, 13) / j2(1, 40)) * 100, t: j2(4, 8) / j2(13, 30) }; };
-        const nm10 = { E11: "Fz", E24: "F3", E124: "F4" }[ch] || ch;
-        return { ch, nm10, alpha_rel: Object.fromEntries(keys.map((k) => [k, per(k).a])), tbr: Object.fromEntries(keys.map((k) => [k, per(k).t])) };
-      }),
+      topo_channels: petaKanal(recs, N),
       summary: {
         berger_ok: drop > 20, berger_drop: drop, qc_ok: !issues.length, qc_issues: issues, rows, N_equal: N,
         interpretasi: [
@@ -336,6 +350,22 @@
         },
       },
     };
+  }
+
+  // Alfa relatif dan TBR tiap kanal, memakai N jendela bersih pertama
+  function petaKanal(recs, N) {
+    const keys = ["EC", "EO", "VID", "TASK"];
+    const rec = (k) => (k === "VID" ? recs.video : k === "TASK" ? recs.task : recs.rest);
+    const pilih = Object.fromEntries(keys.map((k) => [k, rec(k).wins.map((w, i) => [w, i]).filter(([w]) => w.ok && w.seg.k === k).slice(0, N).map(([, i]) => i)]));
+    const NM10 = { E11: "Fz", E24: "F3", E124: "F4", E36: "C3", E104: "C4", E52: "P3", E62: "Pz", E92: "P4", E70: "O1", E75: "Oz", E83: "O2", E45: "T7", E108: "T8" };
+    return Object.keys(POSISI).filter((ch) => keys.every((k) => rec(k).peta[ch])).map((ch) => {
+      const v = keys.map((k) => {
+        const s = [0, 0, 0, 0];
+        pilih[k].forEach((i) => rec(k).peta[ch][i].forEach((x, j) => (s[j] += x)));
+        return { a: (s[1] / s[3]) * 100, t: s[0] / s[2] };
+      });
+      return { ch, nm10: NM10[ch] || "", x: POSISI[ch][0], y: POSISI[ch][1], alpha_rel: Object.fromEntries(keys.map((k, i) => [k, v[i].a])), tbr: Object.fromEntries(keys.map((k, i) => [k, v[i].t])) };
+    });
   }
 
   // Contoh hitung dan data grafik dari rekaman yang diupload

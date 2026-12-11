@@ -864,7 +864,13 @@ Penurunan alfa oksipital (%) = (α_tutup − α_buka) / α_tutup × 100%  (&gt; 
         <div class="hit-box">${esc(s36.hit)}</div>
         <img src="${S.staticMode ? "./data/topo_demo_alur.png" : getTopoSrc(S.alurRoi, "alur")}" alt="Topomap Alfa & TBR" style="width:100%;border-radius:10px;border:1px solid var(--line)" />
         <div class="arti-box"><div class="arti-box-title">🔎 Arti Gambar</div>Baris atas: alfa relatif (%) di keempat kondisi. Baris bawah: TBR per kanal dengan skala warna sama per baris.</div>
-      ` : `${s36 ? `<div class="hit-box">${esc(s36.hit)}</div>` : ""}<div class="card soft-warn">Gambar peta kepala penuh belum tersedia untuk data anak asli di web ini. Nilai asli per kanal frontal ada di tabel pada panel sinyal di atas.</div>`);
+      ` : sd?.topo_channels?.length ? `
+        ${s36 ? `<div class="hit-box">${esc(s36.hit)}</div>` : ""}
+        <div style="font-size:12.5px;font-weight:700;color:var(--navy);margin:10px 0 6px">Peta topografi ${esc(sd.sid)} (${sd.topo_channels.length} kanal, hidung di atas)</div>
+        <canvas class="anim-canvas" id="cv-topo-36"></canvas>
+        <div class="click-info-box" id="topo-36-info">Klik salah satu kepala untuk melihat nilai kanal terdekat.</div>
+        <div class="arti-box"><div class="arti-box-title">🔎 Arti Gambar</div>Atas: alfa relatif (%). Bawah: TBR. Merah = nilai tinggi, biru = rendah; tiap baris punya skala sendiri yang sama untuk keempat kondisi.</div>
+      ` : `<div class="card soft-warn">Data ini tidak menyimpan nilai per kanal.</div>`);
     }
 
     if (b.kode === "statistik") {
@@ -1012,6 +1018,7 @@ Penurunan alfa oksipital (%) = (α_tutup − α_buka) / α_tutup × 100%  (&gt; 
       if (stepsMap["3.3"] && $("#cv-alur-33", det)) drawAlur33($("#cv-alur-33", det), sd);
       if (stepsMap["3.4"] && $("#cv-alur-34", det)) drawAlur34($("#cv-alur-34", det), sd);
       if (stepsMap["3.5"] && $("#cv-alur-35", det)) drawAlur35($("#cv-alur-35", det), stepsMap["3.5"].plot);
+      if ($("#cv-topo-36", det)) EEGTopo.draw($("#cv-topo-36", det), sd.topo_channels, (t) => ($("#topo-36-info", det).textContent = t));
     }
     if (kode === "statistik") {
       if ($("#cv-anim-43", det)) EEGAnim.mountFriedmanRankAnim($("#cv-anim-43", det));
@@ -1162,10 +1169,8 @@ Penurunan alfa oksipital (%) = (α_tutup − α_buka) / α_tutup × 100%  (&gt; 
               <div>
                 <canvas class="anim-canvas" id="cv-ringkas-tbr" style="cursor:pointer"></canvas>
                 <div style="margin-top:12px">
-                  ${S.staticMode ? `<div class="arti-box">Peta seluruh kepala disembunyikan pada contoh statis karena fokus contoh ini hanya fitur ROI frontal (Fz, F3, F4).</div>` : `
-                    <div style="font-size:12.5px;font-weight:700;color:var(--navy);margin-bottom:6px">Peta Topografi TBR per Kanal (klik gambar kepala untuk melihat kanal terdekat)</div>
-                    <img id="img-ringkas-topo" style="width:100%;border-radius:10px;border:1px solid var(--line);cursor:crosshair" />
-                  `}
+                  <div style="font-size:12.5px;font-weight:700;color:var(--navy);margin-bottom:6px">Peta topografi per kanal (klik gambar kepala untuk melihat kanal terdekat)</div>
+                  <canvas class="anim-canvas" id="cv-ringkas-topo"></canvas>
                 </div>
               </div>
             </div>
@@ -1689,24 +1694,7 @@ Penurunan alfa oksipital (%) = (α_tutup − α_buka) / α_tutup × 100%  (&gt; 
       $("#anak-click-info").textContent = "🖱️ " + txt + "\n" + S.meta.glosarium.TBR;
     };
 
-    const img = $("#img-ringkas-topo");
-    if (img) {
-    img.src = getTopoSrc(D.roi, "ringkas");
-    img.onclick = (ev) => {
-      const rect = img.getBoundingClientRect();
-      const relX = (ev.clientX - rect.left) / rect.width;
-      const condIdx = Math.min(3, Math.max(0, Math.floor(relX / 0.23)));
-      const headRelX = (relX - condIdx * 0.23) / 0.23 * 2 - 1;
-      const headRelY = 1 - ((ev.clientY - rect.top) / rect.height) * 2;
-      let best = D.topo_channels[0], bd = 999;
-      D.topo_channels.forEach((c) => {
-        const d = Math.pow(c.x * 10 - headRelX, 2) + Math.pow(c.y * 10 - headRelY, 2);
-        if (d < bd) { bd = d; best = c; }
-      });
-      const vals = S.meta.kond.map((k) => `${S.meta.pendek[k]}: ${ang(best.tbr[k], 2)}`).join("  |  ");
-      $("#anak-click-info").textContent = `🖱️ Kanal ${best.ch}${best.nm10 ? ` (≈ ${best.nm10})` : ""} – TBR: ${vals}\nWarna kuning/terang = TBR tinggi (theta lebih dominan); ungu/gelap = TBR rendah (beta lebih dominan).`;
-    };
-    }
+    EEGTopo.draw($("#cv-ringkas-topo"), D.topo_channels, (t) => ($("#anak-click-info").textContent = "🖱️ " + t));
   }
 
   function exportCompositeCanvas(canvases, filename) {
