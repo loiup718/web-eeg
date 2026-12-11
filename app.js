@@ -454,6 +454,17 @@
 
   let alurCmpCtrl = null;
 
+  const otakHtml = () => `
+    <div class="sub-label">Bagian otak dan kanalnya</div>
+    <div class="table-wrap"><table class="data-table"><thead><tr><th>Bagian</th><th>Kanal contoh</th><th>Antara lain berkaitan dengan</th></tr></thead><tbody>${[
+      ["Depan (frontal)", "Fz, F3, F4", "perhatian, perencanaan, memori kerja, kendali diri, emosi"],
+      ["Tengah (sentral)", "C3, Cz, C4", "gerakan dan sentuhan"],
+      ["Samping (temporal)", "T7, T8", "pendengaran, bahasa, ingatan"],
+      ["Atas-belakang (parietal)", "P3, Pz, P4", "sensasi tubuh, posisi ruang, perhatian"],
+      ["Belakang (oksipital)", "O1, Oz, O2", "penglihatan"],
+    ].map((r) => `<tr><td><b>${r[0]}</b></td><td>${r[1]}</td><td>${r[2]}</td></tr>`).join("")}</tbody></table></div>
+    <p style="font-size:12.5px;color:var(--muted)">Satu bagian otak mengurus banyak fungsi, dan elektroda di kulit kepala menangkap campuran sinyal dari sekitarnya.</p>`;
+
   // ==================== PAGE 2: ALUR ANALISIS ====================
   function renderAlur() {
     const M = S.meta;
@@ -461,14 +472,12 @@
     if (!S.alurMet) S.alurMet = M.ukuran_grup[0];
 
     const host = $("#page-alur");
-    // Grafik Alur dan kartu hitung harus memakai sumber peserta yang sama.
-    // Jangan memilih bundle simulasi diam-diam saat peserta asli sudah aktif.
-    const alurData = S.subjectData;
+    const anakData = S.subjectData && !S.subjectData.demo ? S.subjectData : null;
+    const alurData = (S.alurSumber !== "sim" && anakData) || S.alurDemoData || S.subjectData;
+    const pakaiAnak = !!anakData && alurData === anakData;
     const alurKondisi = ["EC", "VID", "TASK"].includes(S.alurKondisi) ? S.alurKondisi : "EC";
     S.alurKondisi = alurKondisi;
-    const subTag = alurData
-      ? `Memakai <b>${esc(alurData.sid || "data")}</b>${alurData.demo ? " · simulasi belajar" : " · data peserta"}`
-      : `Belum ada data aktif · muat contoh belajar atau pilih peserta`;
+    const subTag = pakaiAnak ? `Sinyal: <b>${esc(anakData.sid)}</b>` : `Sinyal: <b>data simulasi belajar</b>`;
     const grpTag = S.groupData?.ok
       ? `Data kelompok: <b>${S.groupData.n} anak${isSimGroup(S.groupData) ? " (simulasi)" : ""}</b>`
       : `Data kelompok: belum ada (buka <b>Hasil Kelompok</b>)`;
@@ -481,6 +490,9 @@
             <div style="font-size:12.5px;color:var(--muted);margin-top:2px">${subTag} · ${grpTag}</div>
           </div>
           <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+            <label style="font-size:12px;font-weight:700;color:var(--muted)">Sumber sinyal</label>
+            <select class="select" id="alur-src-sel">${anakData ? `<option value="anak" ${pakaiAnak ? "selected" : ""}>Anak: ${esc(anakData.sid)}${anakData.uploaded ? " (upload)" : ""}</option>` : ""}<option value="sim" ${pakaiAnak ? "" : "selected"}>Simulasi belajar</option></select>
+            <label class="btn btn-soft btn-sm" style="cursor:pointer">📄 Upload data anak<input type="file" id="alur-files" multiple style="display:none" /></label>
             <label style="font-size:12px;font-weight:700;color:var(--muted)">Daerah otak</label>
             <select class="select" id="alur-roi-sel">${M.roi.map((r) => `<option ${r === S.alurRoi ? "selected" : ""}>${esc(r)}</option>`).join("")}</select>
             <label style="font-size:12px;font-weight:700;color:var(--muted)">Ukuran (statistik)</label>
@@ -508,13 +520,28 @@
         <div class="substeps-heading"><div><h3>Subtahap yang dipelajari</h3><p>Pilih satu langkah; grafik dan penjelasan di bawah akan mengikuti pilihan ini.</p></div></div>
         <div id="alur-substeps" class="alur-substeps" role="group" aria-label="Pilih subtahap"></div>
       </div>
+      <div id="alur-upload-msg" class="card soft-warn hidden" style="padding:10px 14px"></div>
       <div id="alur-live-compare"></div>
+      ${pakaiAnak ? `<div class="card soft-warn" style="padding:10px 14px;font-size:13px">Grafik sinyal di atas memakai data <b>${esc(anakData.sid)}</b>. Angka contoh hitung dan grafik di kartu penjelasan di bawah masih memakai <b>data simulasi belajar</b>.</div>` : ""}
 
       <div class="alur-layout">
         <div class="alur-diagram" id="alur-diagram"></div>
         <div id="alur-detail"></div>
       </div>
     `;
+
+    $("#alur-src-sel", host).addEventListener("change", (e) => { S.alurSumber = e.target.value; renderAlur(); });
+    $("#alur-files", host).addEventListener("change", async (e) => {
+      const files = Array.from(e.target.files);
+      const msg = $("#alur-upload-msg", host);
+      msg.textContent = "Sedang membaca dan mengolah berkas … tunggu sebentar.";
+      msg.classList.remove("hidden");
+      await processLocalFolder(files);
+      if (S.subjectData?.uploaded && files.some((f) => /\.set$/i.test(f.name))) { S.alurSumber = "anak"; }
+      const hasil = $("#folder-local-result")?.textContent || "";
+      if (/sub-|✓/.test(hasil) && S.subjectData?.uploaded) renderAlur();
+      else if ($("#alur-upload-msg")) $("#alur-upload-msg").textContent = hasil || "Berkas tidak bisa diproses.";
+    });
 
     if (!S.alurTarget || !M.bagian[S.alurStage].langkah.some((x) => x[1] === S.alurTarget)) S.alurTarget = M.bagian[S.alurStage].langkah[0][1];
     alurCmpCtrl = alurData ? EEGProses.mount($("#alur-live-compare", host), {
@@ -626,8 +653,7 @@
     const det = $("#alur-detail");
     if (!det) return;
     const ls = b.langkah;
-    // Contoh angka, rumus, dan sinyal selalu berasal dari sumber aktif yang sama.
-    const sd = S.subjectData;
+    const sd = S.alurDemoData || S.subjectData;
     const gd = S.groupData?.ok && S.groupData?.stat_ready !== false ? S.groupData : null;
     const stepsMap = sd?.alur?.steps || {};
 
@@ -642,32 +668,6 @@
     `;
 
     // Satu subtahap ditampilkan pada satu waktu agar penjelasan fokus.
-    const teoriMudah = {
-      "1.1": "Dataset adalah kumpulan rekaman dan keterangan peserta. Nama file BIDS membantu kita mengenali siapa pesertanya, tugas apa yang direkam, dan jenis informasinya.",
-      "1.2": "Seleksi peserta membuat kelompok analisis mengikuti aturan yang sama. Syarat umur dan kelengkapan rekaman ditetapkan sebelum membandingkan hasil agar peserta yang tidak punya kondisi lengkap tidak masuk tanpa alasan.",
-      "1.3": "File .set berisi gelombang EEG; file _events.tsv berisi waktu dan nama kejadian; file _eeg.json dan _channels.tsv menjelaskan parameter rekaman serta daftar kanal.",
-      "1.4": "Events adalah penanda waktu di dalam rekaman. Aplikasi memakainya untuk menemukan awal dan akhir kondisi; waktu yang sama tidak boleh diasumsikan untuk semua peserta.",
-      "2.1": "Satu file bisa memuat beberapa kondisi. Penanda events dipakai untuk mengambil hanya bagian yang sesuai. Pada Resting State, mata terbuka dan tertutup dipotong terpisah; satu detik awal setelah instruksi dibuang sebagai waktu transisi.",
-      "2.2": "Otot dahi, rahang, dan leher dapat menghasilkan tegangan yang ikut tertangkap elektroda. Tahap ini mencari semburan aktivitas otot pada frekuensi tinggi dan menandai waktunya; penandaan ini sendiri belum sama dengan filter band-pass.",
-      "2.3": "Filter bertindak seperti saringan frekuensi: perubahan yang sangat lambat di bawah 1 Hz dan komponen di atas 40 Hz diredam. Pita utama yang dianalisis tetap berada di dalam rentang 1–40 Hz.",
-      "2.4": "Elektroda yang lepas atau kontaknya buruk bisa membuat satu kanal tidak mewakili EEG dengan baik. Kanal ditandai sebagai buruk, lalu nilainya diperkirakan dari pola kanal sekitar; interpolasi adalah perkiraan, bukan pengukuran baru.",
-      "2.5": "Tiap kanal awalnya diukur terhadap referensi alat. Mengurangi rata-rata kanal membantu menyamakan titik acuan tegangan. Setelah frekuensi di atas 40 Hz dibuang, data dapat diturunkan dari 500 menjadi 250 sampel per detik untuk mengurangi beban komputasi.",
-      "2.6": "Kedipan dan gerakan mata mencampuri EEG. ICA mencoba memisahkan campuran menjadi komponen sumber; komponen yang cocok dengan pola EOG ditandai untuk dibuang. Hasil tetap perlu diperiksa karena pemisahan tidak selalu sempurna.",
-      "2.7": "Sinyal dibagi menjadi potongan 2 detik yang bertumpang tindih 50% agar perubahan lokal tetap terwakili. Potongan yang melewati ambang artefak tidak dipakai saat menghitung spektrum.",
-      "3.1": "Sinyal dalam waktu menunjukkan perubahan tegangan. Untuk mengetahui frekuensi yang menyusunnya, satu potongan 2 detik diberi jendela Hann lalu diubah menggunakan FFT. Jendela mengurangi gangguan di tepi potongan.",
-      "3.2": "Setiap potongan menghasilkan perkiraan spektrum daya. Metode Welch merata-ratakan spektrum beberapa potongan agar kurva tidak terlalu berubah-ubah; kanal dalam ROI kemudian dirata-ratakan.",
-      "3.3": "Daya pita menjumlahkan kontribusi frekuensi dalam rentang delta, theta, alfa, atau beta. Daya relatif menyatakan porsi pita itu dari total daya 1–40 Hz, sehingga komposisi pita lebih mudah dibandingkan.",
-      "3.4": "TBR adalah daya theta dibagi daya beta. Ini angka perbandingan dua pita untuk tujuan analisis proyek, bukan diagnosis atau ukuran tunggal kemampuan/kondisi seseorang.",
-      "3.5": "Puncak alfa adalah frekuensi dengan puncak menonjol pada rentang alfa setelah tren spektrum dikurangi. Efek Berger merujuk pada perubahan alfa saat mata tertutup dibanding terbuka; secara klasik diperiksa di area belakang kepala, jadi jangan menyamakan ukuran frontal dengan ukuran oksipital.",
-      "3.6": "Topomap menaruh nilai fitur kanal pada posisi elektroda lalu memberi warna. Ini membantu membaca pola sebaran, tetapi tidak mengubah EEG dan bukan gambar aktivitas otak secara langsung.",
-      "4.1": "Median menunjukkan nilai tengah peserta setelah diurutkan. IQR (Q3−Q1) menunjukkan rentang 50% nilai tengah dan relatif tidak mudah berubah karena satu nilai ekstrem.",
-      "4.2": "Shapiro–Wilk memeriksa apakah pola angka cukup sesuai dengan distribusi normal. Nilai p di bawah 0,05 memberi bukti untuk meragukan normalitas; p yang lebih besar bukan bukti bahwa data pasti normal.",
-      "4.3": "Friedman membandingkan beberapa kondisi yang diukur pada anak-anak yang sama. Ia memberi jawaban keseluruhan apakah ada perbedaan; Kendall’s W merangkum kuatnya konsistensi pola peringkat.",
-      "4.4": "Wilcoxon berpasangan membandingkan dua kondisi pada anak yang sama, satu pasangan kondisi dalam satu uji. Uji ini membantu menemukan pasangan mana yang berbeda setelah perbandingan keseluruhan.",
-      "4.5": "Semakin banyak pasangan yang diuji, semakin besar peluang menemukan hasil kecil secara kebetulan. Koreksi Bonferroni membuat ambang lebih ketat; untuk enam pasangan, p disesuaikan dengan mengalikan p mentah dengan enam sampai maksimum satu.",
-      "4.6": "Nilai p membahas bukti terhadap hipotesis nol, sedangkan ukuran efek menjelaskan besar perbedaan. Keduanya menjawab pertanyaan berbeda, sehingga sebaiknya dilaporkan bersama.",
-      "4.7": "Laporan harus menyebutkan sumber data, langkah pengolahan, ukuran sampel, hasil, dan keterbatasan. Hasil satu anak adalah contoh individual; hasil itu tidak boleh dipresentasikan sebagai kesimpulan kelompok.",
-    };
     function stepShell(code, extraBodyHtml) {
       if (code !== S.alurTarget) return "";
       const a = M.alur.find((x) => x[1] === code);
@@ -678,7 +678,6 @@
             <h3 style="margin:0;font-size:16.5px;color:var(--navy)">${esc(a[2])}</h3>
           </div>
           <p class="step-readable">${esc(a[3] || "Ikuti penjelasan dan contoh data pada langkah ini.")}</p>
-          ${teoriMudah[code] ? `<div class="arti-box"><div class="arti-box-title">Konsep sederhana</div>${esc(teoriMudah[code])}</div>` : ""}
           ${extraBodyHtml}
         </div>
       `;
@@ -689,6 +688,27 @@
         <div class="formula-box">participants.tsv                                   ← usia, jenis kelamin setiap anak
 sub-&lt;ID&gt;/eeg/sub-&lt;ID&gt;_task-&lt;TUGAS&gt;_eeg.set          ← sinyal EEG (format EEGLAB)
 sub-&lt;ID&gt;/eeg/sub-&lt;ID&gt;_task-&lt;TUGAS&gt;_events.tsv       ← penanda waktu: onset (detik) dan value</div>
+        <div class="card" style="margin-top:14px">
+          <h3 class="card-title">Urutan umum sesi EEG HBN</h3>
+          <p class="step-readable">Urutan ini menjelaskan kapan tugas direkam dalam sesi, berbeda dari 4 tahap pengolahan di web.</p>
+          <div class="table-wrap"><table class="data-table"><thead><tr><th>Urutan</th><th>Rekaman / kegiatan</th></tr></thead><tbody>
+            <tr><td>1</td><td><b>Resting State</b> — mata terbuka dan mata tertutup</td></tr>
+            <tr><td>2–3</td><td>Sequence Learning, lalu Symbol Search</td></tr>
+            <tr><td>4</td><td>Surround Suppression run 1</td></tr>
+            <tr><td>5</td><td>Contrast Change Detection run 1</td></tr>
+            <tr><td>6</td><td>Video 1</td></tr>
+            <tr><td>7</td><td>Contrast Change Detection run 2</td></tr>
+            <tr><td>8</td><td>Video 2</td></tr>
+            <tr><td>9</td><td>Contrast Change Detection run 3</td></tr>
+            <tr><td>10</td><td>Video 3</td></tr>
+            <tr><td>11</td><td>Surround Suppression run 2</td></tr>
+            <tr><td>12</td><td>Video 4 — selalu menjadi video terakhir</td></tr>
+          </tbody></table></div>
+          <div class="arti-box"><div class="arti-box-title">Catatan urutan peserta</div>
+            Tiga video pertama diputar dalam urutan acak antar peserta. Karena itu, urutan umum ini tidak memastikan apakah video tertentu menjadi Video 1, 2, atau 3 untuk seorang peserta. Periksa berkas <code>block_perm</code> jika tersedia; berkas tersebut tidak ditemukan pada dua folder dataset yang diperiksa untuk proyek ini.
+          </div>
+          <p class="muted" style="font-size:12px">Sumber urutan: <a href="https://fcon_1000.projects.nitrc.org/indi/cmi_healthy_brain/EEG_Eyetracking_Protocol.html" target="_blank" rel="noopener">Protokol EEG HBN</a>.</p>
+        </div>
       `);
       const part = M.state?.participants;
       const folderSubs = M.state?.subjects || [];
@@ -809,6 +829,7 @@ P[k] = 2 · |X[k]|² / ( fs · Σ w[n]² )       Δf = 250 / 500 = 0,5 Hz</div>
       html += stepShell("3.3", `
         <div class="formula-box">P_pita = Σ_{f ∈ pita} p(f) · Δf       Daya relatif (%) = P_pita / P_total(1–40 Hz) × 100%</div>
         ${tabelPitaHtml()}
+        ${otakHtml()}
         ${s33 ? `<div class="hit-box">${esc(s33.hit)}</div><canvas class="anim-canvas" id="cv-alur-33"></canvas><div class="arti-box"><div class="arti-box-title">🔎 Arti Gambar</div>${s33.arti.map((x) => `<p style="margin:3px 0">${esc(x)}</p>`).join("")}</div>` : ""}
       `);
       html += stepShell("3.4", `
@@ -2563,6 +2584,7 @@ Penurunan alfa oksipital (%) = (α_tutup − α_buka) / α_tutup × 100%  (&gt; 
       });
 
       renderBeranda();
+      $("#page-beranda")?.insertAdjacentHTML("beforeend", `<div class="card"><h2 class="card-title">Subband EEG dan bagian otak</h2><div class="sub-label">Subband (pita gelombang)</div>${tabelPitaHtml()}${otakHtml()}</div>`);
       renderAnak();
       renderGrup();
       updateSidebarState();
