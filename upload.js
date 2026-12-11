@@ -304,6 +304,10 @@
       },
       alur: {
         compare_samples: byCond.EC, compare_samples_by_condition: byCond,
+        kontinu: Object.fromEntries([["EC", recs.rest], ["VID", recs.video], ["TASK", recs.task]].map(([k, r]) => {
+          const step = Math.max(1, Math.round(r.fs2 / 125));
+          return [k, { fs: r.fs2 / step, y: Array.from({ length: Math.floor(r.roiClean.length / step) }, (_, i) => +r.roiClean[i * step].toFixed(2)) }];
+        })),
         steps: {
           "1.4": { timeline: { rest: tl(recs.rest, ["EO", "EC"]), VID: tl(recs.video, ["VID"]), TASK: tl(recs.task, ["TASK"]) } },
           "2.0": { rows: [recs.rest, recs.video, recs.task].map((r) => ({ ambang: r.T.toFixed(1) })) },

@@ -454,6 +454,17 @@
 
   let alurCmpCtrl = null;
 
+  const otakHtml = () => `
+    <div class="sub-label">Bagian otak dan kanalnya</div>
+    <div class="table-wrap"><table class="data-table"><thead><tr><th>Bagian</th><th>Kanal contoh</th><th>Antara lain berkaitan dengan</th></tr></thead><tbody>${[
+      ["Depan (frontal)", "Fz, F3, F4", "perhatian, perencanaan, memori kerja, kendali diri, emosi"],
+      ["Tengah (sentral)", "C3, Cz, C4", "gerakan dan sentuhan"],
+      ["Samping (temporal)", "T7, T8", "pendengaran, bahasa, ingatan"],
+      ["Atas-belakang (parietal)", "P3, Pz, P4", "sensasi tubuh, posisi ruang, perhatian"],
+      ["Belakang (oksipital)", "O1, Oz, O2", "penglihatan"],
+    ].map((r) => `<tr><td><b>${r[0]}</b></td><td>${r[1]}</td><td>${r[2]}</td></tr>`).join("")}</tbody></table></div>
+    <p style="font-size:12.5px;color:var(--muted)">Satu bagian otak mengurus banyak fungsi, dan elektroda di kulit kepala menangkap campuran sinyal dari sekitarnya.</p>`;
+
   // ==================== PAGE 2: ALUR ANALISIS ====================
   function renderAlur() {
     const M = S.meta;
@@ -461,10 +472,12 @@
     if (!S.alurMet) S.alurMet = M.ukuran_grup[0];
 
     const host = $("#page-alur");
-    const alurData = S.alurDemoData || S.subjectData;
+    const anakData = S.subjectData && !S.subjectData.demo ? S.subjectData : null;
+    const alurData = (S.alurSumber !== "sim" && anakData) || S.alurDemoData || S.subjectData;
+    const pakaiAnak = !!anakData && alurData === anakData;
     const alurKondisi = ["EC", "VID", "TASK"].includes(S.alurKondisi) ? S.alurKondisi : "EC";
     S.alurKondisi = alurKondisi;
-    const subTag = `Memakai <b>data simulasi belajar</b>`;
+    const subTag = pakaiAnak ? `Sinyal: <b>${esc(anakData.sid)}</b>` : `Sinyal: <b>data simulasi belajar</b>`;
     const grpTag = S.groupData?.ok
       ? `Data kelompok: <b>${S.groupData.n} anak${isSimGroup(S.groupData) ? " (simulasi)" : ""}</b>`
       : `Data kelompok: belum ada (buka <b>Hasil Kelompok</b>)`;
@@ -477,6 +490,9 @@
             <div style="font-size:12.5px;color:var(--muted);margin-top:2px">${subTag} · ${grpTag}</div>
           </div>
           <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+            <label style="font-size:12px;font-weight:700;color:var(--muted)">Sumber sinyal</label>
+            <select class="select" id="alur-src-sel">${anakData ? `<option value="anak" ${pakaiAnak ? "selected" : ""}>Anak: ${esc(anakData.sid)}${anakData.uploaded ? " (upload)" : ""}</option>` : ""}<option value="sim" ${pakaiAnak ? "" : "selected"}>Simulasi belajar</option></select>
+            <label class="btn btn-soft btn-sm" style="cursor:pointer">📄 Upload data anak<input type="file" id="alur-files" multiple style="display:none" /></label>
             <label style="font-size:12px;font-weight:700;color:var(--muted)">Daerah otak</label>
             <select class="select" id="alur-roi-sel">${M.roi.map((r) => `<option ${r === S.alurRoi ? "selected" : ""}>${esc(r)}</option>`).join("")}</select>
             <label style="font-size:12px;font-weight:700;color:var(--muted)">Ukuran (statistik)</label>
@@ -504,13 +520,28 @@
         <div class="substeps-heading"><div><h3>Subtahap yang dipelajari</h3><p>Pilih satu langkah; grafik dan penjelasan di bawah akan mengikuti pilihan ini.</p></div></div>
         <div id="alur-substeps" class="alur-substeps" role="group" aria-label="Pilih subtahap"></div>
       </div>
+      <div id="alur-upload-msg" class="card soft-warn hidden" style="padding:10px 14px"></div>
       <div id="alur-live-compare"></div>
+      ${pakaiAnak ? `<div class="card soft-warn" style="padding:10px 14px;font-size:13px">Grafik sinyal di atas memakai data <b>${esc(anakData.sid)}</b>. Angka contoh hitung dan grafik di kartu penjelasan di bawah masih memakai <b>data simulasi belajar</b>.</div>` : ""}
 
       <div class="alur-layout">
         <div class="alur-diagram" id="alur-diagram"></div>
         <div id="alur-detail"></div>
       </div>
     `;
+
+    $("#alur-src-sel", host).addEventListener("change", (e) => { S.alurSumber = e.target.value; renderAlur(); });
+    $("#alur-files", host).addEventListener("change", async (e) => {
+      const files = Array.from(e.target.files);
+      const msg = $("#alur-upload-msg", host);
+      msg.textContent = "Sedang membaca dan mengolah berkas … tunggu sebentar.";
+      msg.classList.remove("hidden");
+      await processLocalFolder(files);
+      if (S.subjectData?.uploaded && files.some((f) => /\.set$/i.test(f.name))) { S.alurSumber = "anak"; }
+      const hasil = $("#folder-local-result")?.textContent || "";
+      if (/sub-|✓/.test(hasil) && S.subjectData?.uploaded) renderAlur();
+      else if ($("#alur-upload-msg")) $("#alur-upload-msg").textContent = hasil || "Berkas tidak bisa diproses.";
+    });
 
     if (!S.alurTarget || !M.bagian[S.alurStage].langkah.some((x) => x[1] === S.alurTarget)) S.alurTarget = M.bagian[S.alurStage].langkah[0][1];
     alurCmpCtrl = alurData ? EEGProses.mount($("#alur-live-compare", host), {
@@ -798,6 +829,7 @@ P[k] = 2 · |X[k]|² / ( fs · Σ w[n]² )       Δf = 250 / 500 = 0,5 Hz</div>
       html += stepShell("3.3", `
         <div class="formula-box">P_pita = Σ_{f ∈ pita} p(f) · Δf       Daya relatif (%) = P_pita / P_total(1–40 Hz) × 100%</div>
         ${tabelPitaHtml()}
+        ${otakHtml()}
         ${s33 ? `<div class="hit-box">${esc(s33.hit)}</div><canvas class="anim-canvas" id="cv-alur-33"></canvas><div class="arti-box"><div class="arti-box-title">🔎 Arti Gambar</div>${s33.arti.map((x) => `<p style="margin:3px 0">${esc(x)}</p>`).join("")}</div>` : ""}
       `);
       html += stepShell("3.4", `
@@ -2552,6 +2584,7 @@ Penurunan alfa oksipital (%) = (α_tutup − α_buka) / α_tutup × 100%  (&gt; 
       });
 
       renderBeranda();
+      $("#page-beranda")?.insertAdjacentHTML("beforeend", `<div class="card"><h2 class="card-title">Subband EEG dan bagian otak</h2><div class="sub-label">Subband (pita gelombang)</div>${tabelPitaHtml()}${otakHtml()}</div>`);
       renderAnak();
       renderGrup();
       updateSidebarState();

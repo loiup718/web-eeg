@@ -109,13 +109,13 @@
     const id = container.id || "p";
     mount.owner = mount.owner || {};
     mount.owner[id] = my;
-    const st = { key: opts.cond || "EC", step: toStep(opts.step || "raw"), zoom: 1, win: 4, t: 0, tl: 0, paused: false, auto: false, autoT: 0, morph: 1, prev: null, hannT: 0 };
+    const st = { key: opts.cond || "EC", step: toStep(opts.step || "raw"), zoom: 1, win: 4, t: 0, tl: 0, paused: false, auto: false, autoT: 0, morph: 1, prev: null, hannT: 0, t2: 0 };
 
     container.innerHTML = `
       <div class="ps-box">
         <div class="ps-head">
           <div><div class="ps-title">Perbandingan Sinyal EEG: Mentah vs Hasil Olahan</div>
-          <div class="ps-src">${D.demo ? "Data simulasi belajar" : "Data " + D.sid} · ${D.roi}</div></div>
+          <div class="ps-src">Sinyal milik: <b>${D.demo ? "data simulasi belajar (bukan anak asli)" : D.sid + (D.uploaded ? " (dari upload)" : " (data asli)")}</b> · ${D.roi}</div></div>
           <div class="ps-seg" role="group" aria-label="Kondisi sinyal">${KONDISI.map(([k, n]) => `<button data-k="${k}">${n}</button>`).join("")}</div>
         </div>
         ${anak ? `<div class="ps-player"><button class="btn btn-sm btn-primary ps-auto">▶ Putar proses dari mentah</button><button class="btn btn-sm btn-soft ps-back">◀ Sebelumnya</button><button class="btn btn-sm btn-soft ps-next">Berikutnya ▶</button><div class="ps-track"><div></div></div></div>` : ""}
@@ -134,14 +134,15 @@
         <canvas class="anim-canvas ps-proc"></canvas>
         <img class="ps-topo hidden" alt="Peta topografi alfa dan TBR di empat kondisi" style="width:100%;border-radius:10px;border:1px solid var(--line)">
         <div class="ps-overview hidden"><input type="range" class="slider ps-scrub" min="0" max="100" step="0.5" value="0" aria-label="Geser waktu"></div>
+        <div class="ps-split hidden"><div class="ps-label" style="color:#1B2559">Sesudah dipotong: mata terbuka vs mata tertutup</div><canvas class="anim-canvas ps-eoec"></canvas></div>
         <div class="ps-cap"></div>
       </div>`;
 
     const q = (s) => container.querySelector(s);
-    const cvRaw = q(".ps-raw"), cvProc = q(".ps-proc"), head = q(".ps-label.proc"), cap = q(".ps-cap"), scrub = q(".ps-scrub");
+    const cvSplit = q(".ps-eoec"), cvRaw = q(".ps-raw"), cvProc = q(".ps-proc"), head = q(".ps-label.proc"), cap = q(".ps-cap"), scrub = q(".ps-scrub");
 
     // ---------- data ----------
-    const adaOtot = () => !D.uploaded && !!sampleFor(D, st.key);
+    const adaOtot = () => !!D.demo && !!sampleFor(D, st.key);
     const cache = {};
     const memo = (k, fn) => cache[k] || (cache[k] = fn());
     function seriesFor(step) {
@@ -263,6 +264,8 @@
       const valueAt = (t) => {
         const b = tl.blocks.find((x) => t >= x.a && t < x.b);
         if (b) { const sg = clean[b.k]; return { v: sg.y[Math.floor((b.off + t - b.a) * sg.fs)] ?? 0, b }; }
+        const k = D.alur?.kontinu?.[st.key];
+        if (k) return { v: k.y[Math.floor(t * k.fs)] ?? null, b: null };
         if (D.demo && s) return { v: s.raw[Math.floor(t * s.fs) % s.raw.length] - rawMed, b: null };
         return { v: null, b: null };
       };
@@ -314,6 +317,38 @@
       ctx.restore();
       ctx.fillStyle = "#5B6472"; ctx.font = "600 11px Inter, sans-serif";
       for (let t = Math.ceil(t0 / 5) * 5; t < t0 + span - 1; t += 5) ctx.fillText(`${t} s`, X(t), h - 7);
+    }
+
+    // Dua hasil potongan RestingState berdampingan, skala sama
+    function splitView(cv) {
+      const { ctx, w } = canvasCtx(cv, 300);
+      const keys = ["EO", "EC"], padL = 58, gw = w - padL - 8, win = 8;
+      const vmax = spread(keys.flatMap((k) => D.signals[k].y.slice(0, 4000))) / st.zoom;
+      const blok = D.alur?.steps?.["1.4"]?.timeline?.rest?.segs || {};
+      keys.forEach((k, j) => {
+        const sg = D.signals[k], top = j * 150, mid = top + 86, N = Math.floor(win * sg.fs);
+        const i0 = Math.floor(st.t2 * sg.fs) % Math.max(1, sg.y.length - N);
+        const t0 = i0 / sg.fs;
+        let sisa = t0, asli = null;
+        (blok[k] || []).some(([a, b], n) => { if (sisa < b - a) { asli = [n + 1, a + sisa]; return true; } sisa -= b - a; return false; });
+        ctx.fillStyle = WARNA[k] + "14"; ctx.fillRect(padL, top + 24, gw, 122);
+        ctx.fillStyle = WARNA[k]; ctx.font = "800 12px Inter, sans-serif";
+        ctx.fillText(`${NAMA[k]} · ${D.demo ? "simulasi" : D.sid}`, padL, top + 16);
+        ctx.fillStyle = "#5B6472"; ctx.font = "600 10px Inter, sans-serif";
+        if (asli) ctx.fillText(`blok ${asli[0]}, mulai detik ${fmt(asli[1])}`, w - 150, top + 16);
+        ctx.fillText(`+${fmt(vmax, 0)} µV`, 4, top + 34); ctx.fillText("0", 4, mid + 3); ctx.fillText(`−${fmt(vmax, 0)} µV`, 4, top + 142);
+        ctx.save(); ctx.beginPath(); ctx.rect(padL, top + 24, gw, 122); ctx.clip();
+        ctx.strokeStyle = WARNA[k]; ctx.lineWidth = 1.3; ctx.beginPath();
+        for (let i = 0; i < N; i++) { const x = padL + (i / (N - 1)) * gw, y = mid - ((sg.y[i0 + i] || 0) / vmax) * 60; i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
+        ctx.stroke();
+        (sg.bnd || []).forEach((b) => {
+          if (b <= t0 || b >= t0 + win) return;
+          const x = padL + ((b - t0) / win) * gw;
+          ctx.strokeStyle = "#111827"; ctx.setLineDash([5, 4]); ctx.beginPath(); ctx.moveTo(x, top + 24); ctx.lineTo(x, top + 146); ctx.stroke(); ctx.setLineDash([]);
+          ctx.fillStyle = "#111827"; ctx.fillText("sambungan blok", x + 4, top + 140);
+        });
+        ctx.restore();
+      });
     }
 
     // ---------- Tahap 3: setelah diolah ----------
@@ -441,7 +476,9 @@
       head.textContent = s === "raw" ? "Belum ada hasil olahan pada tahap ini" : `${s.startsWith("3.") ? "Setelah diolah" : "Hasil olahan"} · ${s.match(/^[23]\./) ? s + " " : ""}${LABEL[s] || ""}`;
       let note = KET[s] || "";
       if (!hasSample && s !== "4.0" && !s.startsWith("3.")) note = "Rekaman mentah untuk kondisi ini tidak tersimpan di data web; yang tampil hanya hasil akhirnya (bersih). " + (cut ? note : "");
-      if (cut && !D.demo) note += " Data ini hanya menyimpan potongan bersih, jadi sinyal di jeda transisi dikosongkan.";
+      if (cut && !D.demo) note += D.alur?.kontinu ? " Grafik ini memakai rekaman anak yang diupload (sudah difilter), termasuk bagian transisinya." : " Data bawaan ini hanya menyimpan potongan bersih, jadi sinyal di jeda transisi dikosongkan.";
+      if (cut && st.key === "EC") note += " Di bawahnya: potongan mata terbuka dan mata tertutup ditampilkan terpisah dengan skala yang sama (sinyal sudah diolah).";
+      if (!D.demo && s === "2.2") note = "Data anak asli tidak ditambahi noise buatan. Deteksi otot memakai data 500 Hz sehingga tidak diperagakan di cuplikan ini; pilih sumber Simulasi belajar untuk melihat contoh noise otot.";
       if (cut && D.demo) note += " Sinyal di jeda transisi adalah ilustrasi.";
       if (!D.demo && st.key === "EC" && hasSample && !cut && !s.startsWith("3.") && s !== "4.0") note += ` Contoh 8 detik ini dari blok ${String(sampleFor(D, st.key).kondisi).toLowerCase()}.`;
       if (D.uploaded && ["2.2", "2.4", "2.6"].includes(s)) note = "Pengolahan di browser tidak melakukan langkah ini (deteksi otot, interpolasi kanal, ICA), jadi bentuk sinyal tidak berubah.";
@@ -449,6 +486,7 @@
       if (adaOtot() && ["2.3", "2.4", "2.5", "2.6"].includes(s)) note += " Bagian otot yang ditandai di 2.2 tetap dikeluarkan.";
       cap.textContent = note;
       q(".ps-overview").classList.toggle("hidden", !cut);
+      q(".ps-split").classList.toggle("hidden", !(cut && st.key === "EC"));
       q(".ps-winl").classList.toggle("hidden", cut || s === "4.0");
       q(".ps-table")?.remove();
       cvProc.classList.toggle("hidden", s === "raw" || s === "4.0" || (s === "3.6" && D.demo));
@@ -527,7 +565,9 @@
           st.tl = tl.from + ((st.tl - tl.from + dt * 3) % room);
           scrub.value = ((st.tl - tl.from) / room) * 100;
         }
-        cutView(cvRaw, false); cutView(cvProc, true); return;
+        cutView(cvRaw, false); cutView(cvProc, true);
+        if (st.key === "EC") { if (!st.paused) st.t2 += dt * 0.8; splitView(cvSplit); }
+        return;
       }
       const target = seriesFor(s);
       if (!st.paused) st.t = (st.t + dt * 0.8) % (target.length / fs);
