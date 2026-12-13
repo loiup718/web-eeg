@@ -492,7 +492,7 @@
           <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
             <label style="font-size:12px;font-weight:700;color:var(--muted)">Sumber sinyal</label>
             <select class="select" id="alur-src-sel">${anakData ? `<option value="anak" ${pakaiAnak ? "selected" : ""}>Anak: ${esc(anakData.sid)}${anakData.uploaded ? " (upload)" : ""}</option>` : ""}<option value="sim" ${pakaiAnak ? "" : "selected"}>Simulasi belajar</option></select>
-            <label class="btn btn-soft btn-sm" style="cursor:pointer">📄 Upload data anak<input type="file" id="alur-files" multiple style="display:none" /></label>
+            <label class="btn btn-soft btn-sm" style="cursor:pointer">📂 Pilih Folder Dataset Anak<input type="file" id="alur-files" webkitdirectory directory multiple style="display:none" /></label>
             <label style="font-size:12px;font-weight:700;color:var(--muted)">Daerah otak</label>
             <select class="select" id="alur-roi-sel">${M.roi.map((r) => `<option ${r === S.alurRoi ? "selected" : ""}>${esc(r)}</option>`).join("")}</select>
             <label style="font-size:12px;font-weight:700;color:var(--muted)">Ukuran (statistik)</label>
@@ -532,14 +532,19 @@
     $("#alur-src-sel", host).addEventListener("change", (e) => { S.alurSumber = e.target.value; renderAlur(); });
     $("#alur-files", host).addEventListener("change", async (e) => {
       const files = Array.from(e.target.files);
+      e.target.value = "";
+      if (!files.length) return;
       const msg = $("#alur-upload-msg", host);
-      msg.textContent = "Sedang membaca dan mengolah berkas … tunggu sebentar.";
+      msg.textContent = `Membaca ${files.length} berkas dari folder dataset … tunggu sebentar.`;
       msg.classList.remove("hidden");
-      await processLocalFolder(files);
-      if (S.subjectData?.uploaded && files.some((f) => /\.set$/i.test(f.name))) { S.alurSumber = "anak"; }
-      const hasil = $("#folder-local-result")?.textContent || "";
-      if (/sub-|✓/.test(hasil) && S.subjectData?.uploaded) renderAlur();
-      else if ($("#alur-upload-msg")) $("#alur-upload-msg").textContent = hasil || "Berkas tidak bisa diproses.";
+      const hasil = await processLocalFolder(files);
+      if (hasil?.payload && S.subjectData?.uploaded) {
+        S.alurSumber = "anak";
+        renderAlur();
+        setStatus(`Data folder ${S.subjectData.sid} siap dipakai di Alur Analisis.`, "ok");
+      } else if (!hasil?.group && $("#alur-upload-msg")) {
+        $("#alur-upload-msg").textContent = hasil?.error || "Pilih folder yang berisi rekaman EEG dan penanda waktunya.";
+      }
     });
 
     if (!S.alurTarget || !M.bagian[S.alurStage].langkah.some((x) => x[1] === S.alurTarget)) S.alurTarget = M.bagian[S.alurStage].langkah[0][1];
@@ -1310,11 +1315,12 @@ Penurunan alfa oksipital (%) = (α_tutup − α_buka) / α_tutup × 100%  (&gt; 
 
   async function processLocalFolder(fileList) {
     const files = Array.from(fileList || []);
-    if (!files.length) return;
+    if (!files.length) return { ok: false, error: "Folder tidak berisi berkas yang dapat dibaca." };
     const box = $("#folder-local-result");
     const say = (t, pct) => {
-      $("#anak-progress-txt").textContent = t;
-      if (pct !== undefined) $("#anak-pb").style.width = pct + "%";
+      const progressText = $("#anak-progress-txt"), progressBar = $("#anak-pb");
+      if (progressText) progressText.textContent = t;
+      if (progressBar && pct !== undefined) progressBar.style.width = pct + "%";
       setStatus(t, "busy");
     };
     try {
@@ -1323,20 +1329,24 @@ Penurunan alfa oksipital (%) = (α_tutup − α_buka) / α_tutup × 100%  (&gt; 
         await api("/api/upload-group", { method: "POST", body: JSON.stringify({ files: res.group }) });
         await refreshGroupStats();
         openPage("grup");
-        return setStatus("File hasil kelompok dari folder dimuat.", "ok");
+        setStatus("File hasil kelompok dari folder dimuat.", "ok");
+        return { ok: true, group: true };
       }
       S.subjectData = res.payload;
       S.uploaded = res.byRoi;
       updateSidebarState();
       $("#sel-anak").innerHTML = `<option value="${esc(res.payload.sid)}">${esc(res.payload.sid)} (dari folder)</option>`;
-      box.innerHTML = res.notes.map((n) => `<div>${esc(n)}</div>`).join("");
+      if (box) box.innerHTML = res.notes.map((n) => `<div>${esc(n)}</div>`).join("");
       renderSubjectCharts();
       say(`Selesai memproses ${res.payload.sid} di browser.`, 100);
       setStatus(`${res.payload.sid} selesai diproses.`, "ok");
+      return { ok: true, payload: res.payload };
     } catch (e) {
-      box.textContent = e.message;
+      if (box) box.textContent = e.message;
       setStatus(e.message, "err");
-      $("#anak-pb").style.width = "0%";
+      const progressBar = $("#anak-pb");
+      if (progressBar) progressBar.style.width = "0%";
+      return { ok: false, error: e.message };
     }
   }
 

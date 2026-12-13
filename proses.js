@@ -401,14 +401,38 @@
         if (asli) ctx.fillText(`blok ${asli[0]}, mulai detik ${fmt(asli[1])}`, w - 150, top + 16);
         ctx.fillText(`+${fmt(vmax, 0)} µV`, 4, top + 34); ctx.fillText("0", 4, mid + 3); ctx.fillText(`−${fmt(vmax, 0)} µV`, 4, top + 142);
         ctx.save(); ctx.beginPath(); ctx.rect(padL, top + 24, gw, 122); ctx.clip();
+        const gapN = Math.max(2, Math.round(sg.fs * 0.08));
+        const batasLokal = (sg.bnd || []).map((b) => Math.round(b * sg.fs) - i0).filter((b) => b >= 0 && b < N);
+        // Sisakan celah kecil pada sambungan: segmen memang digabung untuk analisis,
+        // tetapi grafik tidak menggambar garis seolah-olah antarblok itu bersambung.
+        batasLokal.forEach((b) => {
+          const x = padL + (b / (N - 1)) * gw, lebar = (gapN * 2 / N) * gw;
+          ctx.fillStyle = "#FFFFFF"; ctx.fillRect(x - lebar / 2, top + 24, lebar, 122);
+        });
         ctx.strokeStyle = WARNA[k]; ctx.lineWidth = 1.3; ctx.beginPath();
-        for (let i = 0; i < N; i++) { const x = padL + (i / (N - 1)) * gw, y = mid - ((sg.y[i0 + i] || 0) / vmax) * 60; i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
+        let menggambar = false;
+        for (let i = 0; i < N; i++) {
+          if (batasLokal.some((b) => Math.abs(i - b) <= gapN)) {
+            if (menggambar) ctx.stroke();
+            ctx.beginPath(); menggambar = false; continue;
+          }
+          const x = padL + (i / (N - 1)) * gw, y = mid - ((sg.y[i0 + i] || 0) / vmax) * 60;
+          if (menggambar) ctx.lineTo(x, y); else { ctx.moveTo(x, y); menggambar = true; }
+        }
         ctx.stroke();
+        // Penunjuk merah bergerak melintasi cuplikan 8 detik agar aliran waktu mudah diikuti.
+        const posisi = (st.t2 % win) / win;
+        const ix = Math.min(N - 1, Math.floor(posisi * N));
+        const px = padL + posisi * gw;
+        const py = mid - ((sg.y[i0 + ix] || 0) / vmax) * 60;
+        ctx.strokeStyle = "#E04F39"; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(px, top + 24); ctx.lineTo(px, top + 146); ctx.stroke();
+        ctx.fillStyle = "#E04F39"; ctx.beginPath(); ctx.arc(px, py, 4, 0, Math.PI * 2); ctx.fill();
         (sg.bnd || []).forEach((b) => {
           if (b <= t0 || b >= t0 + win) return;
           const x = padL + ((b - t0) / win) * gw;
           ctx.strokeStyle = "#111827"; ctx.setLineDash([5, 4]); ctx.beginPath(); ctx.moveTo(x, top + 24); ctx.lineTo(x, top + 146); ctx.stroke(); ctx.setLineDash([]);
-          ctx.fillStyle = "#111827"; ctx.fillText("sambungan blok", x + 4, top + 140);
+          ctx.fillStyle = "#111827"; ctx.fillText("batas antarblok", x + 4, top + 140);
         });
         ctx.restore();
       });
@@ -543,7 +567,7 @@
       let note = KET[s] || "";
       if (!hasSample && s !== "4.0" && !s.startsWith("3.")) note = "Rekaman mentah untuk kondisi ini tidak tersimpan di data web; yang tampil hanya hasil akhirnya (bersih). " + (cut ? note : "");
       if (cut && !D.demo) note += D.alur?.kontinu ? " Grafik ini memakai rekaman anak yang diupload (sudah difilter), termasuk bagian transisinya." : " Data bawaan ini hanya menyimpan potongan bersih, jadi sinyal di jeda transisi dikosongkan.";
-      if (cut && st.key === "EC") note += " Di bawahnya: potongan mata terbuka dan mata tertutup ditampilkan terpisah dengan skala yang sama (sinyal sudah diolah).";
+      if (cut && st.key === "EC") note += " Di bawahnya: potongan mata terbuka dan mata tertutup ditampilkan terpisah dengan skala yang sama. Penunjuk merah bergerak menelusuri sinyal yang sudah diolah.";
       if (!D.demo && s === "2.2") note = "Data anak asli tidak ditambahi noise buatan. Deteksi otot memakai data 500 Hz sehingga tidak diperagakan di cuplikan ini; pilih sumber Simulasi belajar untuk melihat contoh noise otot.";
       if (cut && D.demo) note += " Sinyal di jeda transisi adalah ilustrasi.";
       if (!D.demo && st.key === "EC" && hasSample && !cut && !s.startsWith("3.") && s !== "4.0") note += ` Contoh 8 detik ini dari blok ${String(sampleFor(D, st.key).kondisi).toLowerCase()}.`;
